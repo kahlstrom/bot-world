@@ -1,0 +1,47 @@
+{
+  "name": "bot-world",
+  "description": "Local isometric status world for your Grok Bot desktop app agents.",
+  "author": "Ken Ahlstrom",
+  "keywords": [
+    "grok-bot",
+    "isometric",
+    "pixi",
+    "electron",
+    "status",
+    "local-first"
+  ],
+  "private": true,
+  "license": "MIT",
+  "version": "0.0.1",
+  "type": "module",
+  "main": "dist-desktop/main.mjs",
+  "packageManager": "pnpm@12.6.0",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 4311 --strictPort",
+    "serve": "node --experimental-strip-types src/server/server.ts",
+    "start": "pnpm build && node --experimental-strip-types src/server/server.ts --static dist --port 4320 --fallback",
+    "build": "tsc --noEmit && vite build",
+    "build:desktop": "esbuild src/desktop/main.ts --bundle --platform=node --format=esm --external:electron --outfile=dist-desktop/main.mjs && node --experimental-strip-types src/desktop/writePackConfig.ts",
+    "icon:generate": "node --experimental-strip-types scripts/generate-app-icon.ts",
+    "app": "pnpm build && pnpm build:desktop && electron .",
+    "app:pack": "pnpm build && pnpm build:desktop && electron-builder --mac dir",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.11",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "eslint": "^10.15.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "pixi.js": "^8.23.0"
+  }
+}

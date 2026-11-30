@@ -1,0 +1,200 @@
+import { readFile } from "node:fs/promises";
+import { isRecord } from "../shared/isRecord.ts";
+import { DEFAULT_PERSISTENCE_DIR, findSlices, pickNewestSlice } from "./persistence.ts";
+import type {
+  CachedWeeklyUsageEntry,
+  FeedSliceCache,
+  WeeklyUsageReading,
+} from "./types.ts";
+
+const WEEKLY_USAGE_SLICE_NAME = "weekly-usage.cache";
+const WEEKLY_USAGE_SLICE_SUFFIX = ".weekly-usage.cache";
+const EXPECTED_SCHEMA_VERSION = 1;
+const DEFAULT_USAGE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+function isWeeklyUsageSliceKey(key: string): boolean {
+  return (
+    key === WEEKLY_USAGE_SLICE_NAME ||
+    (key.endsWith(WEEKLY_USAGE_SLICE_SUFFIX) && key.length > WEEKLY_USAGE_SLICE_SUFFIX.length)
+  );
+}
+
+type ParseOptionalNumberResult =
+  | { readonly ok: true; readonly value: number | null }
+  | { readonly ok: false };
+
+function parseOptionalFiniteNumber(
+  raw: unknown,
+  requireNonNegative: boolean,
+): ParseOptionalNumberResult {
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: null };
+  }
+  if (typeof raw !== "number" || !Number.isFinite(raw)) {
+    return { ok: false };
+  }
+  if (requireNonNegative && raw < 0) {
+    return { ok: false };
+  }
+  return { ok: true, value: raw };
+}
+
+function parseTimestampCandidates(
+  candidates: readonly unknown[],
+  combine: (a: number, b: number) => number,
+): ParseOptionalNumberResult {
+  let resolved: number | null = null;
+  for (const candidate of candidates) {
+    const parsed = parseOptionalFiniteNumber(candidate, false);
+    if (!parsed.ok) {
+      return { ok: false };
+    }
+    if (parsed.value !== null) {
+      resolved = resolved === null ? parsed.value : combine(resolved, parsed.value);
+    }
+  }
+  return { ok: true, value: resolved };
+}
+
+function parseWeeklyUsagePayload(rawText: string): CachedWeeklyUsageEntry {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    return { status: "invalid" };
+  }
+
+  if (!isRecord(parsed) || parsed.schemaVersion !== EXPECTED_SCHEMA_VERSION) {
+    return { status: "invalid" };
+  }
+
+  const value = parsed.value;
+  if (!isRecord(value)) {
+    return { status: "invalid" };
+  }
+
+  const reading = value.reading;
+  if (!isRecord(reading)) {
+    return { status: "invalid" };
+  }
+
+  const usage = reading.usage;
+  if (!isRecord(usage)) {
+    return { status: "invalid" };
+  }
+
+  const expiresAtMs = parseTimestampCandidates(
+    [reading.expiresAtMs, value.expiresAtMs, parsed.expiresAtMs],
+    Math.min,
+  );
+  if (!expiresAtMs.ok) {
+    return { status: "invalid" };
+  }
+
+  const readAtMs = parseTimestampCandidates(
+    [reading.readAtMs, value.readAtMs, parsed.readAtMs],
+    (first) => first,
+  );
+  if (!readAtMs.ok) {
+    return { status: "invalid" };
+  }
+
+  const percentUsed = parseOptionalFiniteNumber(usage.percentUsed, true);
+  if (!percentUsed.ok || percentUsed.value === null) {
+    return { status: "invalid" };
+  }
+
+  const nextResetMs = parseOptionalFiniteNumber(usage.nextResetMs, false);
+  if (!nextResetMs.ok) {
+    return { status: "invalid" };
+  }
+
+  return {
+    status: "valid",
+    reading: {
+      percentUsed: percentUsed.value,
+      nextResetMs: nextResetMs.value,
+    },
+    readAtMs: readAtMs.value,
+    expiresAtMs: expiresAtMs.value,
+  };
+}
+
+function resolveFreshUsage(
+  entry: CachedWeeklyUsageEntry,
+  now: number,
+  maxAgeMs: number,
+): WeeklyUsageReading | null {
+  if (entry.status !== "valid") {
+    return null;
+  }
+  if (entry.expiresAtMs !== null) {
+    if (entry.readAtMs !== null && entry.readAtMs > entry.expiresAtMs) {
+      return null;
+    }
+    if (entry.expiresAtMs <= now) {
+      return null;
+    }
+  } else if (entry.readAtMs !== null && now - entry.readAtMs > maxAgeMs) {
+    return null;
+  }
+
+  return {
+    percentUsed: entry.reading.percentUsed,
+    nextResetMs: entry.reading.nextResetMs,
+  };
+}
+
+/**
+ * Reads the newest `weekly-usage.cache` slice from Grok Bot's persistence directory
+ * and extracts only `percentUsed` and `nextResetMs`. On-demand spend and all
+ * other usage fields are ignored.
+ *
+ * Returns `null` (never throws) when the directory or slice is missing, unreadable,
+ * unparsable, uses an unsupported schema, or is stale (`expiresAtMs` in the past).
+ */
+export async function readWeeklyUsage(
+  dir: string = DEFAULT_PERSISTENCE_DIR,
+  now: number = Date.now(),
+  cache?: FeedSliceCache,
+  maxAgeMs: number = DEFAULT_USAGE_MAX_AGE_MS,
+): Promise<WeeklyUsageReading | null> {
+  if (!Number.isFinite(now)) {
+    return null;
+  }
+
+  let slices;
+  try {
+    slices = await findSlices(dir, isWeeklyUsageSliceKey);
+  } catch {
+    cache?.usage.clear();
+    return null;
+  }
+
+  const [firstSlice, ...restSlices] = slices;
+  if (firstSlice === undefined) {
+    cache?.usage.clear();
+    return null;
+  }
+
+  const newest = pickNewestSlice([firstSlice, ...restSlices]);
+  const cached = cache?.usage.get(newest.filePath);
+  if (cached !== undefined && cached.mtimeNs === newest.mtimeNs) {
+    return resolveFreshUsage(cached.value, now, maxAgeMs);
+  }
+
+  let rawText: string;
+  try {
+    rawText = await readFile(newest.filePath, "utf8");
+  } catch {
+    return null;
+  }
+
+  const entry = parseWeeklyUsagePayload(rawText);
+  if (cache !== undefined) {
+    cache.usage.clear();
+    cache.usage.set(newest.filePath, { mtimeNs: newest.mtimeNs, value: entry });
+  }
+
+  return resolveFreshUsage(entry, now, maxAgeMs);
+}

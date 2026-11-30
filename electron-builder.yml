@@ -1,0 +1,19 @@
+appId: local.bot-world.app
+productName: Bot World
+directories:
+  output: release
+asar: true
+files:
+  - dist/**
+  - dist-desktop/**
+  - assets/app/**
+  - package.json
+  - "!node_modules/**"
+mac:
+  icon: assets/app/icon.icns
+  target:
+    - dir
+  identity: "-"
+  notarize: false
+  hardenedRuntime: false
+  gatekeeperAssess: false

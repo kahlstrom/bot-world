@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-desktop/
+release/
+data/
+.local-backups/
+bot-world.config.json
+bot-world.local.json
+/live-town*.json
+/tmp-town*.json
+scratch/
+.DS_Store
+*.log
+.vitest/
