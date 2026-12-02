@@ -1,8 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { withNoUnhandledRejections } from "../../test/support/rejectionHelpers.ts";
 import { createTownLoader, resetTown, saveTownSpec } from "./townClient.ts";
-import { placeRoom } from "./townEdits.ts";
-import { DEFAULT_TOWN_SPEC, TownSpecValidationError, type TownSpec } from "./townSpec.ts";
+import { assignItemBot, placeRoom, resetFreeformTownSpec, stampRoom } from "./townEdits.ts";
+import {
+  DEFAULT_TOWN_SPEC,
+  TownSpecValidationError,
+  type FreeformTownSpec,
+  type TownSpec,
+} from "./townSpec.ts";
+
+type AnyTownSpec = TownSpec | FreeformTownSpec;
 
 function makeJsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -15,11 +22,11 @@ function setupLoader(
   fetchImpl: typeof fetch,
   options?: {
     readonly onError?: (error: unknown) => void;
-    readonly setTownSpec?: (spec: TownSpec | null) => void;
+    readonly setTownSpec?: (spec: AnyTownSpec | null) => void;
     readonly setTownLoadWarning?: (visible: boolean) => void;
   },
 ) {
-  const setTownSpec = vi.fn<(spec: TownSpec | null) => void>(options?.setTownSpec);
+  const setTownSpec = vi.fn<(spec: AnyTownSpec | null) => void>(options?.setTownSpec);
   const setTownLoadWarning = vi.fn<(visible: boolean) => void>(options?.setTownLoadWarning);
   const loader = createTownLoader(
     { setTownSpec, setTownLoadWarning },
@@ -343,7 +350,7 @@ function expectTownPutCall(
 }
 
 async function expectRejectsMalformed200Payloads(
-  invoke: (fetchImpl: typeof fetch) => Promise<TownSpec>,
+  invoke: (fetchImpl: typeof fetch) => Promise<AnyTownSpec>,
 ): Promise<void> {
   const badPayloads: readonly Response[] = [
     new Response("{bad-json", { status: 200 }),
@@ -444,5 +451,40 @@ describe("resetTown", () => {
     );
 
     await expectRejectsMalformed200Payloads((fetchImpl) => resetTown({ fetchImpl }));
+  });
+});
+
+describe("Schema 4 FreeformTownSpec client support", () => {
+  it("loads, saves, and resets Schema 4 FreeformTownSpec payloads including item assignedBotId", async () => {
+    const stamped = stampRoom(resetFreeformTownSpec(), "library", 1, 17);
+    const desk = stamped.items.find((item) => item.kind === "desk");
+    expect(desk).toBeDefined();
+    const withAssignment =
+      desk !== undefined ? assignItemBot(stamped, desk.id, "bot-synth-worker") : stamped;
+
+    const loadFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(makeJsonResponse({ spec: withAssignment, source: "saved", error: null }));
+    const { loader, setTownSpec, setTownLoadWarning } = setupLoader(loadFetch);
+
+    const loaded = await loader.reloadTown();
+    expect(loaded).toEqual({ kind: "saved", spec: withAssignment, warning: false });
+    expect(setTownSpec).toHaveBeenCalledWith(withAssignment);
+    expect(setTownLoadWarning).toHaveBeenCalledWith(false);
+
+    const saveFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(makeJsonResponse({ spec: withAssignment, source: "saved", error: null }));
+    const saved = await saveTownSpec(withAssignment, { fetchImpl: saveFetch });
+    expect(saved).toEqual(withAssignment);
+    expectTownPutCall(saveFetch, { spec: withAssignment });
+
+    const defaultFreeform = resetFreeformTownSpec();
+    const resetFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(makeJsonResponse({ spec: defaultFreeform, source: "saved", error: null }));
+    const resetResult = await resetTown({ fetchImpl: resetFetch });
+    expect(resetResult).toEqual(defaultFreeform);
+    expectTownPutCall(resetFetch, { reset: true });
   });
 });

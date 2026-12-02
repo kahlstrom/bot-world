@@ -13,11 +13,12 @@ import {
   resetTown,
   saveTownSpec,
 } from "./world/townClient.ts";
-import type { TownSpec } from "./world/townSpec.ts";
+import type { FreeformTownSpec, TownSpec } from "./world/townSpec.ts";
 
 const WORLD_API_URL = "/api/world";
 const POLL_INTERVAL_MS = 5000;
 const CLOCK_REFRESH_MS = 1000;
+const FOOTER_HEIGHT_CSS_VAR = "--bw-footer-height";
 
 function formatFetchError(error: unknown): string {
   if (error instanceof Error && error.message.length > 0) {
@@ -61,7 +62,7 @@ document.body.appendChild(app.canvas);
 
 let disposed = false;
 let pollGeneration = 0;
-let savedTownSpec: TownSpec | null = null;
+let savedTownSpec: TownSpec | FreeformTownSpec | null = null;
 
 let snapshot: WorldSnapshot = {
   generatedAt: Date.now(),
@@ -94,6 +95,13 @@ const editorPanel = createAvatarEditorPanel(document.body, {
   },
 });
 
+const syncFooterHeightCssVar = (height: number): void => {
+  if (disposed) {
+    return;
+  }
+  document.documentElement.style.setProperty(FOOTER_HEIGHT_CSS_VAR, `${Math.ceil(height)}px`);
+};
+
 const renderer = new DynamicWorldRenderer(
   app.stage,
   app.ticker,
@@ -106,7 +114,9 @@ const renderer = new DynamicWorldRenderer(
   },
   spriteCache,
 );
+renderer.setOnFooterHeightChange(syncFooterHeightCssVar);
 renderer.resize(app.screen.width, app.screen.height);
+syncFooterHeightCssVar(renderer.getFooterHeight());
 renderer.render(snapshot);
 
 const reportTownError = (error: unknown): void => {
@@ -154,11 +164,11 @@ const mapEditorPanel = createMapEditorPanel(document.body, {
 });
 
 renderer.setEditPointerHandlers({
-  onHoverTile: (tile) => {
-    mapEditorPanel.controller.hover(tile);
+  onHoverTile: (tile, edge) => {
+    mapEditorPanel.controller.hover(tile, edge ?? null);
   },
-  onClickTile: (tile) => {
-    mapEditorPanel.controller.applyAt(tile, "click");
+  onClickTile: (tile, edge) => {
+    mapEditorPanel.controller.applyAt(tile, "click", edge);
   },
   onDragTile: (tile) => {
     mapEditorPanel.controller.applyAt(tile, "drag");
@@ -273,7 +283,9 @@ const cleanup = (): void => {
   window.removeEventListener("pointercancel", onWindowPointerUp);
   app.canvas.removeEventListener("contextmenu", onContextMenu);
   app.canvas.removeEventListener("wheel", onWheel);
+  renderer.setOnFooterHeightChange(null);
   renderer.setEditPointerHandlers(null);
+  document.documentElement.style.removeProperty(FOOTER_HEIGHT_CSS_VAR);
   townLoader.dispose();
   mapEditorPanel.destroy();
   editorPanel.destroy();

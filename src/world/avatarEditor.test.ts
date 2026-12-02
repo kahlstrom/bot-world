@@ -96,6 +96,7 @@ function getMarkerGraphics(
   stage: Container,
   snapshot: WorldSnapshot,
   botId: string,
+  renderer: WorldRenderer,
 ): {
   readonly container: Container;
   readonly body: Graphics;
@@ -108,7 +109,7 @@ function getMarkerGraphics(
     DEFAULT_WORLD_LAYOUT.cols,
     DEFAULT_WORLD_LAYOUT.rows,
     960,
-    640,
+    640 - renderer.getFooterHeight(),
   );
   const view = buildWorldViewModel(snapshot, DEFAULT_WORLD_LAYOUT, projection);
   const screen = view.markers.find((m) => m.id === botId)?.screen;
@@ -281,7 +282,7 @@ describe("createAvatarEditorController", () => {
 
     try {
       renderer.render(snapshot);
-      const before = getMarkerGraphics(stage, snapshot, "bot-err");
+      const before = getMarkerGraphics(stage, snapshot, "bot-err", renderer);
       expect(fillColors(before.body)).toContain(AVATAR_CLOTHING_PALETTE.teal);
       expect(before.beard.context.instructions).toHaveLength(0);
 
@@ -442,8 +443,8 @@ describe("createAvatarEditorController", () => {
 
         renderer.render(currentSnapshot);
         const boundary = new EventBoundary(stage);
-        const elfMarker = getMarkerGraphics(stage, currentSnapshot, synthElfId);
-        const privateMarker = getMarkerGraphics(stage, currentSnapshot, synthPrivateId);
+        const elfMarker = getMarkerGraphics(stage, currentSnapshot, synthElfId, renderer);
+        const privateMarker = getMarkerGraphics(stage, currentSnapshot, synthPrivateId, renderer);
 
         // Click Vespera on the map -> panel opens.
         elfMarker.container.emit("pointertap", new FederatedPointerEvent(boundary));
@@ -654,7 +655,7 @@ describe("createAvatarEditorPreview", () => {
 
     try {
       renderer.render(snapshot);
-      const mapContainer = getMarkerGraphics(stage, snapshot, synthElfId).container;
+      const mapContainer = getMarkerGraphics(stage, snapshot, synthElfId, renderer).container;
       const mapAvatarRoot = mapContainer.children[1];
       if (!(mapAvatarRoot instanceof Container)) {
         throw new Error("Expected map avatar root");

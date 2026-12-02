@@ -347,21 +347,22 @@ describe("external-only Post Office parcels", () => {
       }),
     ).toEqual([]);
 
-    // 6. Legacy fallback removed: a TownMap with empty rooms yields no parcel views even if
-    // legacy buildings or sorting-counter furniture are present.
-    const emptyRoomsMap: TownMap = {
+    // 6. Object-tied Post Office: a roomless TownMap with a sorting-counter still produces
+    // counter parcels (tied to the package desk item, not a room region).
+    const roomlessCounterMap: TownMap = {
       ...POST_TOWN_MAP,
       rooms: [],
+      regions: [],
     };
-    expect(
-      computeParcelViews({
-        packages: [makePkg("pkg-no-rooms", "bot-off", BASE_TIME)],
-        bots: [offBot],
-        placements,
-        townMap: emptyRoomsMap,
-        now: BASE_TIME + 5_000,
-      }),
-    ).toEqual([]);
+    const roomlessViews = computeParcelViews({
+      packages: [makePkg("pkg-no-rooms", "bot-off", BASE_TIME)],
+      bots: [offBot],
+      placements,
+      townMap: roomlessCounterMap,
+      now: BASE_TIME + 5_000,
+    });
+    expect(roomlessViews).toHaveLength(1);
+    expect(roomlessViews[0]?.phase).toBe("counter");
   });
 
   it("spreads counter parcels across distinct Post Office counter tiles, wraps cleanly, and delivers beside recipients without stacking", () => {

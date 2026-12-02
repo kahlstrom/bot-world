@@ -3,7 +3,7 @@ import { fnv1a32 } from "../shared/hash.ts";
 import { tileKey, type TileCoord } from "./grid.ts";
 import { dedupeTiles } from "./placement.ts";
 import { findTileRoute, getWalkableNeighbors } from "./route.ts";
-import { furnitureFootprintTiles, isTileInRect, type TownMap } from "./townMap.ts";
+import { furnitureFootprintTiles, type TownMap } from "./townMap.ts";
 
 /** Duration a new external parcel waits on the Post Office counter while the recipient walks over (15 s). */
 const PARCEL_COUNTER_DURATION_MS = 15_000;
@@ -67,18 +67,9 @@ function buildPlacementMap(
 }
 
 function extractCounterTiles(townMap: TownMap): readonly TileCoord[] {
-  const postOfficeRects = townMap.rooms
-    .filter((room) => room.type === "post-office")
-    .map((room) => room.rect);
-  if (postOfficeRects.length === 0) {
-    return [];
-  }
   const counterTiles: TileCoord[] = [];
   for (const item of townMap.furniture) {
-    if (
-      item.kind !== "sorting-counter" ||
-      !postOfficeRects.some((rect) => isTileInRect(item.origin, rect))
-    ) {
+    if (item.kind !== "sorting-counter") {
       continue;
     }
     counterTiles.push(...furnitureFootprintTiles(item));

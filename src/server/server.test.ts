@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { Server, request as httpRequest } from "node:http";
 import { createServer as createNetServer, type Server as NetServer } from "node:net";
 import { join, resolve } from "node:path";
@@ -16,13 +16,19 @@ import { buildFullCatalogTownSpec } from "../../test/support/townFixtures.ts";
 import { readActivity } from "../feed/activity.ts";
 import { readRoster } from "../feed/roster.ts";
 import { readWeeklyUsage } from "../feed/usage.ts";
+import { removeJobRecord, writeJobRecord } from "../jobs/registry.ts";
 import {
   defaultAppearanceForBotId,
   type AvatarAppearance,
 } from "../shared/avatar.ts";
 import { computePackages, computeStates } from "../state/model.ts";
 import { expandTown, placeRoom, removeRoom } from "../world/townEdits.ts";
-import { DEFAULT_TOWN_SPEC, validateTownSpec, type PlacedHomeRoom, type TownSpec } from "../world/townSpec.ts";
+import {
+  DEFAULT_TOWN_SPEC,
+  migrateTownSpecToFreeform,
+  validateFreeformTownSpec,
+  type TownSpec,
+} from "../world/townSpec.ts";
 import { ConfigValidationError } from "./config.ts";
 import {
   DEFAULT_FALLBACK_PREFERRED_PORT,
@@ -159,6 +165,7 @@ async function occupyEphemeralPort(): Promise<number> {
 async function startTrackedServer(
   options: Parameters<typeof startServer>[0],
 ): Promise<RunningServer> {
+  const jobsDir = options?.jobsDir ?? join(await makeTempDir(), "jobs");
   const avatarsFile = options?.avatarsFile ?? join(await makeTempDir(), "avatars.json");
   const townFile = options?.townFile ?? join(await makeTempDir(), "town.json");
   const configFile = options?.configFile ?? join(await makeTempDir(), "bot-world.config.json");
@@ -166,6 +173,7 @@ async function startTrackedServer(
     options?.localConfigFile ?? join(await makeTempDir(), "bot-world.local.json");
   const server = await startServer({
     ...options,
+    jobsDir,
     avatarsFile,
     townFile,
     configFile,
@@ -2406,8 +2414,9 @@ describe("startServer", () => {
     expect(Number(headDefault.headers.get("content-length"))).toBeGreaterThan(0);
     expect(await headDefault.text()).toBe("");
 
-    // Valid PUT saves atomically and returns the saved spec.
+    // Valid PUT saves atomically as schema 4 without writing a backup and returns the saved spec.
     const editedSpec = placeRoom(DEFAULT_TOWN_SPEC(), "library", 1, 17);
+    const expectedEdited = migrateTownSpecToFreeform(editedSpec);
     const putRes = await fetch(`${server1.url}/api/town`, {
       method: "PUT",
       headers: { "Content-Type": "application/json; charset=utf-8" },
@@ -2416,7 +2425,7 @@ describe("startServer", () => {
     expect(putRes.status).toBe(200);
     expect(putRes.headers.get("cache-control")).toBe("no-store");
     expect(await putRes.json()).toEqual({
-      spec: editedSpec,
+      spec: expectedEdited,
       source: "saved",
       error: null,
     });
@@ -2424,16 +2433,17 @@ describe("startServer", () => {
     const savedGetRes = await fetch(`${server1.url}/api/town`);
     expect(savedGetRes.status).toBe(200);
     expect(await savedGetRes.json()).toEqual({
-      spec: editedSpec,
+      spec: expectedEdited,
       source: "saved",
       error: null,
     });
 
-    // Persisted file has schemaVersion 3, exact spec, and zero bot ids or names.
+    // Persisted file has schemaVersion 4, exact spec, no backup file, and zero bot ids or names.
+    expect(await readdir(storeDir)).toEqual(["town.json"]);
     const rawDiskText = await readFile(townFile, "utf8");
     expect(JSON.parse(rawDiskText)).toEqual({
-      schemaVersion: 3,
-      spec: editedSpec,
+      schemaVersion: 4,
+      spec: expectedEdited,
     });
     for (const bot of syntheticRoster) {
       expect(rawDiskText).not.toContain(bot.id);
@@ -2452,7 +2462,7 @@ describe("startServer", () => {
     const afterRestartRes = await fetch(`${server2.url}/api/town`);
     expect(afterRestartRes.status).toBe(200);
     expect(await afterRestartRes.json()).toEqual({
-      spec: editedSpec,
+      spec: expectedEdited,
       source: "saved",
       error: null,
     });
@@ -2553,17 +2563,18 @@ describe("startServer", () => {
 
       // Valid explicit PUT replaces the corrupt file and clears the error.
       const validSpec = DEFAULT_TOWN_SPEC();
+      const expectedValid = migrateTownSpecToFreeform(validSpec);
       const goodPut = await fetch(`${server.url}/api/town`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ spec: validSpec }),
       });
       expect(goodPut.status).toBe(200);
-      expect(await goodPut.json()).toEqual({ spec: validSpec, source: "saved", error: null });
+      expect(await goodPut.json()).toEqual({ spec: expectedValid, source: "saved", error: null });
 
       const recoveredGet = await fetch(`${server.url}/api/town`);
       expect(recoveredGet.status).toBe(200);
-      expect(await recoveredGet.json()).toEqual({ spec: validSpec, source: "saved", error: null });
+      expect(await recoveredGet.json()).toEqual({ spec: expectedValid, source: "saved", error: null });
     } finally {
       stderrSpy.mockRestore();
     }
@@ -2792,7 +2803,8 @@ describe("startServer", () => {
     expect(badHostReset.status).toBe(403);
     expect((await readFile(townFile)).equals(expandedBytes)).toBe(true);
 
-    // Explicit PUT { reset: true } restores the 24x24 DEFAULT_TOWN_SPEC() at its default size.
+    // Explicit PUT { reset: true } restores the 24x24 default at its default size as schema 4.
+    const expectedDefault = migrateTownSpecToFreeform(DEFAULT_TOWN_SPEC());
     const resetRes = await fetch(`${server.url}/api/town`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -2801,13 +2813,13 @@ describe("startServer", () => {
     expect(resetRes.status).toBe(200);
     expect(resetRes.headers.get("cache-control")).toBe("no-store");
     expect(await resetRes.json()).toEqual({
-      spec: DEFAULT_TOWN_SPEC(),
+      spec: expectedDefault,
       source: "saved",
       error: null,
     });
     expect(JSON.parse(await readFile(townFile, "utf8"))).toEqual({
-      schemaVersion: 3,
-      spec: DEFAULT_TOWN_SPEC(),
+      schemaVersion: 4,
+      spec: expectedDefault,
     });
 
     // Even with 13 bots on the roster, reset restores the fixed 24x24 default spec (not 13 homes).
@@ -2849,7 +2861,7 @@ describe("startServer", () => {
     });
     expect(forged13Res.status).toBe(422);
 
-    // Explicit reset returns the fixed 24x24 DEFAULT_TOWN_SPEC() regardless of bot count.
+    // Explicit reset returns the fixed 24x24 default regardless of bot count.
     const reset13Res = await fetch(`${largeServer.url}/api/town`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -2857,7 +2869,7 @@ describe("startServer", () => {
     });
     expect(reset13Res.status).toBe(200);
     expect(await reset13Res.json()).toEqual({
-      spec: DEFAULT_TOWN_SPEC(),
+      spec: expectedDefault,
       source: "saved",
       error: null,
     });
@@ -2946,11 +2958,8 @@ describe("startServer", () => {
 
     // Pre-seed a legacy v1 town file with 2 unassigned homes (office, park, cafe, 2 homes; no library/clock-tower/post-office).
     const v1Spec = placeRoom(DEFAULT_TOWN_SPEC(), "home", 1, 16);
-    await writeFile(
-      townFile,
-      `${JSON.stringify({ schemaVersion: 1, spec: v1Spec }, null, 2)}\n`,
-      "utf8",
-    );
+    const v1RawText = `${JSON.stringify({ schemaVersion: 1, spec: v1Spec }, null, 2)}\n`;
+    await writeFile(townFile, v1RawText, "utf8");
 
     const server = await startTrackedServer({
       port: 0,
@@ -2960,20 +2969,25 @@ describe("startServer", () => {
       pollMs: 5000,
     });
 
-    // 1. Legacy v1 file was migrated once on startup from sticky hash and persisted as v2.
+    // 1. Legacy v1 file was migrated once on startup from sticky hash onto beds, backed up first, and persisted as v4.
     const townRes = await fetch(`${server.url}/api/town`);
     const townBody: unknown = await townRes.json();
     expect(townBody).toMatchObject({ source: "saved", error: null });
     const migratedSpec =
       typeof townBody === "object" && townBody !== null && "spec" in townBody
-        ? validateTownSpec(townBody.spec)
+        ? validateFreeformTownSpec(townBody.spec)
         : null;
     expect(migratedSpec).not.toBeNull();
-    const migratedHomes =
-      migratedSpec?.rooms.filter((room): room is PlacedHomeRoom => room.type === "home") ?? [];
-    expect(migratedHomes).toHaveLength(2);
-    expect(migratedHomes.every((home) => typeof home.assignedBotId === "string")).toBe(true);
-    expect(new Set(migratedHomes.map((home) => home.assignedBotId)).size).toBe(2);
+    const migratedBeds = migratedSpec?.items.filter((item) => item.kind === "bed") ?? [];
+    expect(migratedBeds).toHaveLength(2);
+    expect(migratedBeds.every((bed) => typeof bed.assignedBotId === "string")).toBe(true);
+    expect(new Set(migratedBeds.map((bed) => bed.assignedBotId)).size).toBe(2);
+
+    const v1Backups = (await readdir(storeDir)).filter((name) =>
+      /^town\.backup-v1-\d{8}T\d{9}Z(?:-\d+)?\.json$/.test(name),
+    );
+    expect(v1Backups).toHaveLength(1);
+    expect(await readFile(join(storeDir, v1Backups[0] ?? ""), "utf8")).toBe(v1RawText);
 
     // 2. On this town (has cafe, lacks library/clock-tower/post-office), only cafe fires.
     const initialWorld = await fetchWorld(server.url);
@@ -2984,12 +2998,7 @@ describe("startServer", () => {
     expect(byId1.get("bot-post-gate")?.activity).toBeNull();
 
     // 3. Removing the cafe and adding a library immediately updates /api/world activity gating.
-    const withoutCafeWithLib = placeRoom(
-      removeRoom(migratedSpec ?? v1Spec, "cafe"),
-      "library",
-      1,
-      11,
-    );
+    const withoutCafeWithLib = placeRoom(removeRoom(v1Spec, "cafe"), "library", 1, 11);
     const putRes = await fetch(`${server.url}/api/town`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -3004,7 +3013,7 @@ describe("startServer", () => {
     expect(byId2.get("bot-clock-gate")?.activity).toBeNull();
     expect(byId2.get("bot-post-gate")?.activity).toBeNull();
 
-    // 4. Resetting restores the 24x24 default (unassigned home, cafe back, library gone) and stays unassigned on restart.
+    // 4. Resetting restores the 24x24 default (unassigned bed, cafe back, library gone) and stays unassigned on restart.
     const resetRes = await fetch(`${server.url}/api/town`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -3020,9 +3029,10 @@ describe("startServer", () => {
       townFile,
       pollMs: 5000,
     });
+    const expectedDefault = migrateTownSpecToFreeform(DEFAULT_TOWN_SPEC());
     const afterRestartTown: unknown = await (await fetch(`${restarted.url}/api/town`)).json();
     expect(afterRestartTown).toEqual({
-      spec: DEFAULT_TOWN_SPEC(),
+      spec: expectedDefault,
       source: "saved",
       error: null,
     });
@@ -3030,10 +3040,10 @@ describe("startServer", () => {
       typeof afterRestartTown === "object" &&
       afterRestartTown !== null &&
       "spec" in afterRestartTown
-        ? validateTownSpec(afterRestartTown.spec)
+        ? validateFreeformTownSpec(afterRestartTown.spec)
         : null;
-    const afterRestartHome = restartedSpec?.rooms.find((room) => room.type === "home");
-    expect(afterRestartHome?.assignedBotId).toBeUndefined();
+    const afterRestartBed = restartedSpec?.items.find((item) => item.kind === "bed");
+    expect(afterRestartBed?.assignedBotId).toBeUndefined();
 
     const afterRestartWorld = await fetchWorld(restarted.url);
     const byId3 = new Map(afterRestartWorld.body.bots.map((bot) => [bot.id, bot]));
@@ -3119,7 +3129,7 @@ describe("startServer", () => {
     }
   });
 
-  it("migrates a legacy v2 town containing a grouped indoor clock-tower to schemaVersion 3 on startup and keeps clock-tower activity active", async () => {
+  it("migrates a legacy v2 town containing a grouped indoor clock-tower to schemaVersion 4 with a backup on startup and keeps clock-tower activity active", async () => {
     const cacheDir = await makeTempDir();
     const sessionsDir = await makeTempDir();
     const townDir = await makeTempDir();
@@ -3156,11 +3166,8 @@ describe("startServer", () => {
         { id: "clock-legacy", type: "clock-tower", x: 6, y: 17, buildingGroup: "legacy-civic" },
       ],
     };
-    await writeFile(
-      townFile,
-      `${JSON.stringify({ schemaVersion: 2, spec: legacyV2Spec }, null, 2)}\n`,
-      "utf8",
-    );
+    const legacyV2RawText = `${JSON.stringify({ schemaVersion: 2, spec: legacyV2Spec }, null, 2)}\n`;
+    await writeFile(townFile, legacyV2RawText, "utf8");
 
     const server = await startTrackedServer({
       port: 0,
@@ -3177,19 +3184,25 @@ describe("startServer", () => {
     const townBody: unknown = JSON.parse(townRawText);
     expect(townBody).toMatchObject({ source: "saved", error: null });
 
+    const v2Backups = (await readdir(townDir)).filter((name) =>
+      /^town\.backup-v2-\d{8}T\d{9}Z(?:-\d+)?\.json$/.test(name),
+    );
+    expect(v2Backups).toHaveLength(1);
+    expect(await readFile(join(townDir, v2Backups[0] ?? ""), "utf8")).toBe(legacyV2RawText);
+
     const onDisk: unknown = JSON.parse(await readFile(townFile, "utf8"));
-    expect(onDisk).toMatchObject({ schemaVersion: 3 });
+    expect(onDisk).toMatchObject({ schemaVersion: 4 });
     const parsedDisk =
       typeof onDisk === "object" && onDisk !== null && "spec" in onDisk
-        ? validateTownSpec(onDisk.spec)
+        ? validateFreeformTownSpec(onDisk.spec)
         : null;
-    expect(parsedDisk?.rooms.find((r) => r.id === "clock-legacy")).toEqual({
-      id: "clock-legacy",
-      type: "clock-tower",
+    expect(parsedDisk?.regions?.find((r) => r.id === "clock-legacy")?.rect).toEqual({
       x: 6,
       y: 17,
+      width: 5,
+      height: 5,
     });
-    expect(parsedDisk?.rooms.find((r) => r.id === "lib-legacy")?.buildingGroup).toBeUndefined();
+    expect(parsedDisk?.items.some((item) => item.kind === "clock-tower")).toBe(true);
 
     // Presence of the outdoor clock-tower still enables clock-tower activity on /api/world.
     const world = await fetchWorld(server.url);
@@ -3224,7 +3237,7 @@ describe("startServer", () => {
         expiresAtMs: now + 300_000,
         reading: {
           usage: {
-            percentUsed: 0.63,
+            percentUsed: 63,
             nextResetMs,
             wouldRefuseSend: false,
             planLabel: planSentinel,
@@ -3289,7 +3302,7 @@ describe("startServer", () => {
         expiresAtMs: now - 10_000,
         reading: {
           usage: {
-            percentUsed: 0.95,
+            percentUsed: 95,
             nextResetMs: now + 60_000,
           },
         },
@@ -3356,7 +3369,7 @@ describe("startServer", () => {
         expiresAtMs: now + 300_000,
         reading: {
           usage: {
-            percentUsed: 0.42,
+            percentUsed: 42,
             nextResetMs,
           },
         },
@@ -3414,7 +3427,7 @@ describe("startServer", () => {
         expiresAtMs: now + 300_000,
         reading: {
           usage: {
-            percentUsed: 0.99,
+            percentUsed: 99,
             nextResetMs,
           },
         },
@@ -3429,5 +3442,216 @@ describe("startServer", () => {
       nextResetMs,
     });
     expect(usageSpy.mock.calls.length).toBe(callsAfterStale);
+  });
+
+  it("does not enable library activity from a library-labeled region when all bookshelves are removed", async () => {
+    const cacheDir = await makeTempDir();
+    const sessionsDir = await makeTempDir();
+    const storeDir = await makeTempDir();
+    const townFile = join(storeDir, "town.json");
+    const now = Date.now();
+    const libTs = now - 60_000;
+
+    await writeHeartbeat(sessionsDir, now);
+    await writeSlice(cacheDir, "sand.client.slice.account.acct-lib-obj.roster.last-roster", {
+      schemaVersion: 4,
+      value: {
+        rows: [{ id: "bot-reader", name: "ReaderBot", lastActivityAt: libTs }],
+      },
+    });
+    await writeSlice(
+      cacheDir,
+      "sand.client.slice.account.acct-lib-obj.transcript.replicas.bot-reader",
+      {
+        schemaVersion: 1,
+        value: {
+          entries: [{ kind: "user-attachment", timestampMs: libTs }],
+        },
+      },
+    );
+
+    const withLibrary = migrateTownSpecToFreeform(placeRoom(DEFAULT_TOWN_SPEC(), "library", 1, 17));
+    expect(withLibrary.regions?.some((region) => region.roomType === "library")).toBe(true);
+    expect(withLibrary.items.some((item) => item.kind === "bookshelf")).toBe(true);
+
+    // Strip every bookshelf while keeping the library-labeled region and reading-chair decor.
+    const libraryRegionNoBookshelves = {
+      ...withLibrary,
+      items: withLibrary.items.filter((item) => item.kind !== "bookshelf"),
+    };
+    expect(
+      libraryRegionNoBookshelves.regions?.some((region) => region.roomType === "library"),
+    ).toBe(true);
+    expect(libraryRegionNoBookshelves.items.some((item) => item.kind === "bookshelf")).toBe(false);
+
+    await writeFile(
+      townFile,
+      `${JSON.stringify({ schemaVersion: 4, spec: libraryRegionNoBookshelves }, null, 2)}\n`,
+      "utf8",
+    );
+
+    const server = await startTrackedServer({
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      townFile,
+      pollMs: 5000,
+    });
+
+    // Without any bookshelf item, the library-labeled region alone must NOT enable library activity.
+    const withoutBookshelf = await fetchWorld(server.url);
+    expect(withoutBookshelf.status).toBe(200);
+    expect(withoutBookshelf.body.feedStale).toBe(false);
+    expect(withoutBookshelf.body.bots.find((bot) => bot.id === "bot-reader")?.activity).toBeNull();
+
+    // Putting the bookshelf items back immediately enables the library activity.
+    const putWithBookshelf = await fetch(`${server.url}/api/town`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json; charset=utf-8" },
+      body: JSON.stringify({ spec: withLibrary }),
+    });
+    expect(putWithBookshelf.status).toBe(200);
+
+    const restoredWorld = await fetchWorld(server.url);
+    expect(restoredWorld.status).toBe(200);
+    expect(restoredWorld.body.bots.find((bot) => bot.id === "bot-reader")?.activity).toBe(
+      "library",
+    );
+  });
+
+  it("flips a bot to working when a live job file appears in jobsDir and reverts when removed, while ignoring roster-only bots and leaking no label", async () => {
+    const cacheDir = await makeTempDir();
+    const sessionsDir = await makeTempDir();
+    const jobsDir = await makeTempDir();
+    const privateBotId = "bot-private-job";
+    const configFile = await writeTempConfig({
+      privacy: { rosterOnly: [privateBotId] },
+    });
+    const now = Date.now();
+    const twoDaysAgo = now - 48 * 60 * 60 * 1000;
+    const jobStartedAt = now - 3 * 60 * 1000;
+    const labelSentinel = "x-job-label-sentinel";
+
+    await writeHeartbeat(sessionsDir, now);
+    await writeSlice(cacheDir, "sand.client.slice.account.acct-jobs.roster.last-roster", {
+      schemaVersion: 4,
+      value: {
+        rows: [
+          { id: "bot-runner", name: "RunnerBot", lastActivityAt: twoDaysAgo },
+          { id: privateBotId, name: "PrivateBot", lastActivityAt: twoDaysAgo },
+        ],
+      },
+    });
+
+    const server = await startTrackedServer({
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      jobsDir,
+      configFile,
+      pollMs: 40,
+    });
+
+    const initial = await fetchWorld(server.url);
+    expect(initial.status).toBe(200);
+    expect(initial.body.bots.find((bot) => bot.id === "bot-runner")).toMatchObject({
+      state: "off",
+      since: twoDaysAgo,
+    });
+    expect(initial.body.bots.find((bot) => bot.id === privateBotId)).toMatchObject({
+      state: "off",
+      rosterOnly: true,
+    });
+
+    const runnerJobFile = await writeJobRecord(jobsDir, {
+      schema: 1,
+      botName: "RunnerBot",
+      pid: process.pid,
+      startedAt: jobStartedAt,
+      label: labelSentinel,
+    });
+    await writeJobRecord(jobsDir, {
+      schema: 1,
+      botId: privateBotId,
+      pid: process.pid,
+      startedAt: jobStartedAt,
+      label: labelSentinel,
+    });
+
+    const workingSnapshot = await waitForWorld(
+      server.url,
+      (snap) => snap.bots.find((bot) => bot.id === "bot-runner")?.state === "working",
+    );
+    expect(workingSnapshot.bots.find((bot) => bot.id === "bot-runner")).toMatchObject({
+      state: "working",
+      since: jobStartedAt,
+      peers: [],
+    });
+    expect(workingSnapshot.bots.find((bot) => bot.id === privateBotId)).toMatchObject({
+      state: "off",
+      since: twoDaysAgo,
+      peers: [],
+      activity: null,
+      rosterOnly: true,
+    });
+    const workingRes = await fetchWorld(server.url);
+    expect(workingRes.rawText).not.toContain(labelSentinel);
+
+    await removeJobRecord(runnerJobFile);
+    const revertedSnapshot = await waitForWorld(
+      server.url,
+      (snap) => snap.bots.find((bot) => bot.id === "bot-runner")?.state === "off",
+    );
+    expect(revertedSnapshot.bots.find((bot) => bot.id === "bot-runner")).toMatchObject({
+      state: "off",
+      since: twoDaysAgo,
+    });
+  });
+
+  it("defaults to resolveJobsDir() (respecting BOT_WORLD_JOBS_DIR) when jobsDir option is omitted", async () => {
+    const cacheDir = await makeTempDir();
+    const sessionsDir = await makeTempDir();
+    const envJobsDir = await makeTempDir();
+    const avatarsFile = join(await makeTempDir(), "avatars.json");
+    const townFile = join(await makeTempDir(), "town.json");
+    const configFile = join(await makeTempDir(), "bot-world.config.json");
+    const localConfigFile = join(await makeTempDir(), "bot-world.local.json");
+    const now = Date.now();
+    const twoDaysAgo = now - 48 * 60 * 60 * 1000;
+    const jobStartedAt = now - 2 * 60 * 1000;
+
+    await writeHeartbeat(sessionsDir, now);
+    await writeSlice(cacheDir, "sand.client.slice.account.acct-env-jobs.roster.last-roster", {
+      schemaVersion: 4,
+      value: {
+        rows: [{ id: "bot-env", name: "EnvBot", lastActivityAt: twoDaysAgo }],
+      },
+    });
+    await writeJobRecord(envJobsDir, {
+      schema: 1,
+      botId: "bot-env",
+      pid: process.pid,
+      startedAt: jobStartedAt,
+    });
+
+    vi.stubEnv("BOT_WORLD_JOBS_DIR", envJobsDir);
+    const server = await startServer({
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      avatarsFile,
+      townFile,
+      configFile,
+      localConfigFile,
+      pollMs: 5000,
+    });
+    activeServers.push(server);
+
+    const world = await fetchWorld(server.url);
+    expect(world.status).toBe(200);
+    expect(world.body.bots.find((bot) => bot.id === "bot-env")).toMatchObject({
+      state: "working",
+      since: jobStartedAt,
+    });
   });
 });

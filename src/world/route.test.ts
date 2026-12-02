@@ -146,18 +146,16 @@ function assertValidSimplifiedRoute(
 describe("findTileRoute", () => {
   it("routes from an office desk to a house bedside through open south/east sides without crossing walls or furniture", () => {
     const desk = DEFAULT_TOWN_MAP.slots.find((slot) => slot.kind === "desk-seat");
-    const bedside = DEFAULT_TOWN_MAP.slots.find(
-      (slot) => slot.kind === "bedside" && slot.houseId === "home-1",
-    );
-    const office = DEFAULT_TOWN_MAP.buildings.find((b) => b.kind === "office");
-    const house = DEFAULT_TOWN_MAP.buildings.find((b) => b.id === "home-1");
+    const bedside = DEFAULT_TOWN_MAP.slots.find((slot) => slot.kind === "bedside");
+    const office = DEFAULT_TOWN_MAP.regions?.find((region) => region.id === "office-desks");
+    const house = DEFAULT_TOWN_MAP.regions?.find((region) => region.id === "home-1");
     if (
       desk === undefined ||
       bedside === undefined ||
       office === undefined ||
       house === undefined
     ) {
-      throw new Error("Expected office desk, home-1 bedside, and building definitions");
+      throw new Error("Expected office desk, home-1 bedside, and region definitions");
     }
 
     const waypoints = findTileRoute(DEFAULT_TOWN_MAP, desk.tile, bedside.tile);

@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+import { runJobCli } from "../src/jobs/cli.ts";
+
+await runJobCli(process.argv.slice(2));

@@ -26,9 +26,11 @@ interface SerializedTownMap {
   readonly rows: number;
   readonly floorAscii: readonly string[];
   readonly campus: TownMap["campus"];
-  readonly homePlots: TownMap["homePlots"];
   readonly buildings: TownMap["buildings"];
   readonly rooms: TownMap["rooms"];
+  readonly regions: TownMap["regions"];
+  readonly wallSegments: TownMap["wallSegments"];
+  readonly doors: TownMap["doors"];
   readonly furniture: TownMap["furniture"];
   readonly slots: TownMap["slots"];
   readonly walkableTileKeys: readonly string[];
@@ -40,9 +42,11 @@ function serializeTownMap(map: TownMap): SerializedTownMap {
     rows: map.rows,
     floorAscii: map.floorAscii,
     campus: map.campus,
-    homePlots: map.homePlots,
     buildings: map.buildings,
     rooms: map.rooms,
+    regions: map.regions,
+    wallSegments: map.wallSegments,
+    doors: map.doors,
     furniture: [...map.furniture].sort((a, b) => a.id.localeCompare(b.id)),
     slots: map.slots,
     walkableTileKeys: [...map.walkableTileKeys].sort(),

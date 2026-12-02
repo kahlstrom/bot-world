@@ -11,6 +11,7 @@ import {
   readAppHeartbeat,
   sessionsDirForDataDir,
 } from "../feed/heartbeat.ts";
+import { readLiveJobs } from "../feed/jobs.ts";
 import {
   DEFAULT_PERSISTENCE_DIR,
   createFeedSliceCache,
@@ -20,6 +21,7 @@ import {
 import { readRoster } from "../feed/roster.ts";
 import { readWeeklyUsage } from "../feed/usage.ts";
 import type { PrivacyPolicy, RosterBot } from "../feed/types.ts";
+import { resolveJobsDir } from "../jobs/registry.ts";
 import {
   DEFAULT_STATE_THRESHOLDS,
   computePackages,
@@ -40,7 +42,14 @@ import {
   type PartialAvatarAppearance,
 } from "../shared/avatar.ts";
 import { isRecord } from "../shared/isRecord.ts";
-import { DEFAULT_TOWN_SPEC, TownSpecValidationError } from "../world/townSpec.ts";
+import { ITEM_CATALOG } from "../world/rooms.ts";
+import {
+  DEFAULT_FREEFORM_TOWN_SPEC,
+  TownSpecValidationError,
+  isFreeformTownSpec,
+  type FreeformTownSpec,
+  type TownSpec,
+} from "../world/townSpec.ts";
 import { DEFAULT_AVATARS_FILE, createAvatarStore } from "./avatarStore.ts";
 import {
   DEFAULT_CONFIG_FILE,
@@ -76,6 +85,7 @@ export interface StartServerOptions {
   readonly host?: string;
   readonly cacheDir?: string;
   readonly sessionsDir?: string;
+  readonly jobsDir?: string;
   readonly avatarsFile?: string;
   readonly townFile?: string;
   readonly configFile?: string;
@@ -137,6 +147,7 @@ function validateOptions(options: StartServerOptions): {
   readonly port: number;
   readonly cacheDir: string | null;
   readonly sessionsDir: string | null;
+  readonly jobsDir: string | null;
   readonly avatarsFile: string;
   readonly townFile: string;
   readonly configFile: string;
@@ -181,6 +192,7 @@ function validateOptions(options: StartServerOptions): {
     port,
     cacheDir: options.cacheDir ?? null,
     sessionsDir: options.sessionsDir ?? null,
+    jobsDir: options.jobsDir ?? null,
     avatarsFile: options.avatarsFile ?? DEFAULT_AVATARS_FILE,
     townFile: options.townFile ?? DEFAULT_TOWN_FILE,
     configFile: options.configFile ?? DEFAULT_CONFIG_FILE,
@@ -547,6 +559,49 @@ async function bindServer(
   }
 }
 
+function presentRoomTypesForSpec(spec: TownSpec | FreeformTownSpec): ReadonlySet<string> {
+  if (!isFreeformTownSpec(spec)) {
+    return new Set<string>(spec.rooms.map((room) => room.type));
+  }
+  const present = new Set<string>();
+  for (const item of spec.items) {
+    if (item.kind === "usage-vault") {
+      present.add("usage-vault");
+      continue;
+    }
+    switch (ITEM_CATALOG[item.kind].role) {
+      case "post-office":
+        present.add("post-office");
+        break;
+      case "cafe":
+        present.add("cafe");
+        break;
+      case "review":
+        present.add("review-desk");
+        break;
+      case "library":
+        present.add("library");
+        break;
+      case "clock-tower":
+        present.add("clock-tower");
+        break;
+      case "gym":
+        present.add("gym");
+        break;
+      case "waiting":
+        present.add("ceo-office");
+        break;
+      case "work":
+      case "collaborate":
+      case "rest":
+      case "sleep":
+      case null:
+        break;
+    }
+  }
+  return present;
+}
+
 /**
  * Starts the local-only Bot World server on `127.0.0.1`, polling the
  * Grok Bot cache every `pollMs`, serving `GET /api/world`,
@@ -580,6 +635,7 @@ export async function startServer(
     (worldConfig.grokBotDataDir !== null
       ? sessionsDirForDataDir(worldConfig.grokBotDataDir)
       : DEFAULT_SESSIONS_DIR);
+  const jobsDir = serverOptions.jobsDir ?? resolveJobsDir();
   const staticHandler: StaticFileHandler | null =
     serverOptions.staticDir !== null ? await createStaticFileHandler(serverOptions.staticDir) : null;
   const avatarStore = createAvatarStore(serverOptions.avatarsFile, worldConfig.avatars);
@@ -617,13 +673,14 @@ export async function startServer(
   }> => {
     const ids = roster.map((bot) => bot.id);
     const loadedTown = await townStore.load({ migrateWithBotIds: ids });
-    const activeTownSpec = loadedTown.spec ?? DEFAULT_TOWN_SPEC();
-    const presentRoomTypes = new Set<string>(activeTownSpec.rooms.map((room) => room.type));
-    const [activity, usage] = await Promise.all([
+    const activeTownSpec = loadedTown.spec ?? DEFAULT_FREEFORM_TOWN_SPEC();
+    const presentRoomTypes = presentRoomTypesForSpec(activeTownSpec);
+    const [activity, usage, liveJobs] = await Promise.all([
       readActivity(cacheDir, ids, sliceCache, worldConfig.privacy),
       presentRoomTypes.has("usage-vault")
         ? readWeeklyUsage(cacheDir, now, sliceCache)
         : Promise.resolve(null),
+      readLiveJobs(jobsDir, roster, worldConfig.privacy, { now }),
     ]);
     const states = computeStates(
       roster,
@@ -635,6 +692,7 @@ export async function startServer(
         roles: worldConfig.roles,
         presentRoomTypes,
       },
+      liveJobs,
     );
     const packages = presentRoomTypes.has("post-office")
       ? computePackages(

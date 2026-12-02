@@ -1,7 +1,7 @@
 import { fnv1a32 } from "../shared/hash.ts";
 import { tileKey, type TileCoord } from "./grid.ts";
-import type { TileRect } from "./rooms.ts";
-import { isCampusTile, isTileInRect, type TownMap } from "./townMap.ts";
+import type { CardinalDirection, TileRect } from "./rooms.ts";
+import { isCampusTile, isTileInRect, townMapRegions, type TownMap } from "./townMap.ts";
 
 /** Minimum delay between idle park strolls (20 seconds). */
 const MIN_STROLL_INTERVAL_MS = 20_000;
@@ -81,6 +81,49 @@ function blockHorizontalEdge(
   }
 }
 
+function blockVerticalEdge(
+  blockedEdges: Uint8Array,
+  cols: number,
+  rows: number,
+  x: number,
+  topY: number,
+): void {
+  if (isInBounds(cols, rows, x, topY)) {
+    blockedEdges[topY * cols + x] = (blockedEdges[topY * cols + x] ?? 0) | BIT_SOUTH;
+  }
+  if (isInBounds(cols, rows, x, topY + 1)) {
+    blockedEdges[(topY + 1) * cols + x] = (blockedEdges[(topY + 1) * cols + x] ?? 0) | BIT_NORTH;
+  }
+}
+
+function blockCardinalEdge(
+  blockedEdges: Uint8Array,
+  cols: number,
+  rows: number,
+  x: number,
+  y: number,
+  edge: CardinalDirection,
+): void {
+  switch (edge) {
+    case "north":
+      blockVerticalEdge(blockedEdges, cols, rows, x, y - 1);
+      return;
+    case "south":
+      blockVerticalEdge(blockedEdges, cols, rows, x, y);
+      return;
+    case "west":
+      blockHorizontalEdge(blockedEdges, cols, rows, x - 1, y);
+      return;
+    case "east":
+      blockHorizontalEdge(blockedEdges, cols, rows, x, y);
+      return;
+    default: {
+      const unreachable: never = edge;
+      throw new Error(`Unhandled wall edge: ${String(unreachable)}`);
+    }
+  }
+}
+
 function buildNavGrid(map: TownMap): TownNavGrid {
   const { cols, rows } = map;
   const total = cols * rows;
@@ -106,6 +149,13 @@ function buildNavGrid(map: TownMap): TownNavGrid {
     }
   }
 
+  if (map.wallSegments !== undefined) {
+    for (const segment of map.wallSegments) {
+      blockCardinalEdge(blockedEdges, cols, rows, segment.tile.x, segment.tile.y, segment.edge);
+    }
+    return { cols, rows, walkable, campus, blockedEdges };
+  }
+
   const doorwayKeys = new Set(map.campus.doorwayTiles.map(tileKey));
   const corridor = map.campus.corridorRect;
 
@@ -113,12 +163,7 @@ function buildNavGrid(map: TownMap): TownNavGrid {
     const { x: rx, y: ry, width, height } = building.rect;
     if (building.wallEdges.includes("north")) {
       for (let x = rx; x < rx + width; x += 1) {
-        if (isInBounds(cols, rows, x, ry)) {
-          blockedEdges[ry * cols + x] = (blockedEdges[ry * cols + x] ?? 0) | BIT_NORTH;
-        }
-        if (isInBounds(cols, rows, x, ry - 1)) {
-          blockedEdges[(ry - 1) * cols + x] = (blockedEdges[(ry - 1) * cols + x] ?? 0) | BIT_SOUTH;
-        }
+        blockVerticalEdge(blockedEdges, cols, rows, x, ry - 1);
       }
     }
     if (building.wallEdges.includes("west")) {
@@ -490,8 +535,9 @@ export function pickParkStrollTarget(options: ParkStrollOptions): ParkStrollPlan
   const grid = getNavGrid(map);
   const originTile: TileCoord = { x: ox, y: oy };
   const parkRect =
-    map.rooms.find((room) => room.type === "park" && isTileInRect(originTile, room.rect))?.rect ??
-    null;
+    townMapRegions(map).find(
+      (region) => region.roomType === "park" && isTileInRect(originTile, region.rect),
+    )?.rect ?? null;
   if (
     !isInBounds(grid.cols, grid.rows, ox, oy) ||
     parkRect === null ||

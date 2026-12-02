@@ -12,6 +12,7 @@ import {
   POST_OFFICE_ACCENT_COLOR,
   STATE_COLORS,
 } from "./theme.ts";
+import type { FurnitureKind } from "./rooms.ts";
 import type { CardinalDirection, FurnitureItem, TownSlot } from "./townMap.ts";
 
 /** Crisp 1 px dark outline shared across all procedural environment props. */
@@ -37,21 +38,25 @@ interface IsoContext {
   readonly halfW: number;
   readonly halfH: number;
   readonly scale: number;
+  readonly mirror: boolean;
 }
 
-function makeIsoContext(projection: GridProjection): IsoContext {
+function makeIsoContext(projection: GridProjection, mirror = false): IsoContext {
   return {
     halfW: projection.tileWidth / 2,
     halfH: projection.tileHeight / 2,
     scale: worldScaleForProjection(projection),
+    mirror,
   };
 }
 
 /** Projects a local tile-space offset `(u, v)` and elevation `z` (at unit scale) into local screen pixels. */
 function isoPoint(u: number, v: number, z: number, ctx: IsoContext): ScreenPoint {
+  const mu = ctx.mirror ? v : u;
+  const mv = ctx.mirror ? u : v;
   return {
-    x: (u - v) * ctx.halfW,
-    y: (u + v) * ctx.halfH - z * ctx.scale,
+    x: (mu - mv) * ctx.halfW,
+    y: (mu + mv) * ctx.halfH - z * ctx.scale,
   };
 }
 
@@ -116,6 +121,13 @@ const METAL_DARK: IsoBoxColors = { top: 0x475569, east: 0x334155, south: 0x1e293
 const BENCH_WOOD: IsoBoxColors = { top: 0xc0834d, east: 0x996335, south: 0x7a4c27 };
 const CHAIR_FABRIC: IsoBoxColors = { top: 0x476482, east: 0x364d66, south: 0x293b4f };
 const EXECUTIVE_CHAIR_LEATHER: IsoBoxColors = { top: 0x9a5b38, east: 0x7d472a, south: 0x633720 };
+const READING_CHAIR_VELVET: IsoBoxColors = { top: 0xa3324b, east: 0x82243a, south: 0x661a2c };
+const WAITING_SEAT_FABRIC: IsoBoxColors = { top: 0x5c4f7a, east: 0x483d62, south: 0x382f4e };
+const WAITING_TRIM_AMBER: IsoBoxColors = {
+  top: 0xfbbf24,
+  east: STATE_COLORS.waiting,
+  south: 0xb45309,
+};
 const STONE_LIGHT: IsoBoxColors = { top: 0xcbd5e1, east: 0xa6b3c2, south: 0x8a98a8 };
 
 const BED_BLANKET_PALETTE: readonly [IsoBoxColors, ...IsoBoxColors[]] = [
@@ -226,6 +238,65 @@ function drawDesk(g: Graphics, ctx: IsoContext): void {
   );
 }
 
+/** Draws the east-facing office desk (monitor on -x facing +x toward camera, keyboard on +x). */
+function drawDeskEast(g: Graphics, ctx: IsoContext): void {
+  drawGroundShadow(g, 0, 0, 22, 11, ctx, 0.2);
+  drawFourLegs(g, [-0.38, 0.28], [-0.38, 0.28], 0.1, [0, 19], METAL_DARK, ctx);
+  drawIsoBox(g, { x0: -0.42, x1: 0.42, y0: -0.42, y1: 0.42, z0: 19, z1: 23 }, WOOD_OAK, ctx);
+
+  // Subtle cyan screen glow cast toward +x onto the desk surface.
+  drawQuad(
+    g,
+    isoPoint(-0.14, -0.24, 23.2, ctx),
+    isoPoint(0.1, -0.24, 23.2, ctx),
+    isoPoint(0.1, 0.24, 23.2, ctx),
+    isoPoint(-0.14, 0.24, 23.2, ctx),
+    0x38bdf8,
+    false,
+    0.28,
+  );
+
+  // Monitor base, neck, casing, and glowing cyan screen facing +x (toward seated bot/camera).
+  drawIsoBox(
+    g,
+    { x0: -0.34, x1: -0.12, y0: -0.14, y1: 0.14, z0: 23, z1: 24.5 },
+    METAL_DARK,
+    ctx,
+  );
+  drawIsoBox(
+    g,
+    { x0: -0.28, x1: -0.2, y0: -0.04, y1: 0.04, z0: 24.5, z1: 30 },
+    METAL_DARK,
+    ctx,
+  );
+  drawIsoBox(
+    g,
+    { x0: -0.27, x1: -0.17, y0: -0.32, y1: 0.32, z0: 29.5, z1: 43.5 },
+    { top: 0x334155, east: 0x1e293b, south: 0x172033 },
+    ctx,
+  );
+  drawIsoBox(
+    g,
+    { x0: -0.17, x1: -0.11, y0: -0.3, y1: 0.3, z0: 30, z1: 43 },
+    { top: 0x7dd3fc, east: 0x38bdf8, south: 0x0284c7 },
+    ctx,
+  );
+
+  // Keyboard & mouse on the +x half in front of the monitor.
+  drawIsoBox(
+    g,
+    { x0: 0.08, x1: 0.32, y0: -0.18, y1: 0.22, z0: 23, z1: 24.5 },
+    { top: 0x334155, east: 0x1e293b, south: 0x1e293b },
+    ctx,
+  );
+  drawIsoBox(
+    g,
+    { x0: 0.14, x1: 0.26, y0: -0.34, y1: -0.24, z0: 23, z1: 24.5 },
+    { top: 0x475569, east: 0x334155, south: 0x1e293b },
+    ctx,
+  );
+}
+
 function drawMeetingTable(g: Graphics, ctx: IsoContext): void {
   drawGroundShadow(g, 0.5, 0.5, 44, 22, ctx, 0.22);
 
@@ -306,6 +377,36 @@ function drawWhiteboard(g: Graphics, ctx: IsoContext): void {
   );
 }
 
+/** Draws the north-facing whiteboard back panel (aluminum backing with rear brackets along +y). */
+function drawWhiteboardNorth(g: Graphics, ctx: IsoContext): void {
+  drawIsoBox(
+    g,
+    { x0: -0.3, x1: 1.3, y0: 0.24, y1: 0.36, z0: 16, z1: 18.5 },
+    { top: 0xcbd5e1, east: 0x94a3b8, south: 0x64748b },
+    ctx,
+  );
+  drawIsoBox(
+    g,
+    { x0: -0.36, x1: 1.36, y0: 0.34, y1: 0.46, z0: 18, z1: 48 },
+    { top: 0x94a3b8, east: 0x64748b, south: 0x475569 },
+    ctx,
+  );
+  for (const [bx0, bx1] of [
+    [-0.12, -0.02],
+    [1.02, 1.12],
+  ] as const) {
+    drawQuad(
+      g,
+      isoPoint(bx0, 0.465, 44, ctx),
+      isoPoint(bx1, 0.465, 44, ctx),
+      isoPoint(bx1, 0.465, 22, ctx),
+      isoPoint(bx0, 0.465, 22, ctx),
+      0x334155,
+      true,
+    );
+  }
+}
+
 function drawPlant(g: Graphics, ctx: IsoContext): void {
   drawGroundShadow(g, 0, 0, 14, 7, ctx, 0.25);
 
@@ -359,6 +460,37 @@ function drawWaterCooler(g: Graphics, ctx: IsoContext): void {
     .stroke(PROP_OUTLINE);
 
   // Translucent sky-blue water jug on top.
+  drawIsoBox(
+    g,
+    { x0: -0.16, x1: 0.16, y0: -0.16, y1: 0.16, z0: 24, z1: 39 },
+    { top: 0xbae6fd, east: 0x7dd3fc, south: 0x38bdf8 },
+    ctx,
+  );
+}
+
+/** Draws the north-facing water cooler showing its rear cooling vent grille on the south face. */
+function drawWaterCoolerNorth(g: Graphics, ctx: IsoContext): void {
+  drawGroundShadow(g, 0, 0, 14, 7, ctx, 0.22);
+  drawIsoBox(
+    g,
+    { x0: -0.22, x1: 0.22, y0: -0.22, y1: 0.22, z0: 0, z1: 24 },
+    { top: 0xf1f5f9, east: 0xd8e1ec, south: 0xcbd5e1 },
+    ctx,
+  );
+  drawQuad(
+    g,
+    isoPoint(-0.14, 0.225, 18, ctx),
+    isoPoint(0.14, 0.225, 18, ctx),
+    isoPoint(0.14, 0.225, 5, ctx),
+    isoPoint(-0.14, 0.225, 5, ctx),
+    0x475569,
+    true,
+  );
+  for (const vz of [8.5, 11.5, 14.5]) {
+    const a = isoPoint(-0.12, 0.228, vz, ctx);
+    const b = isoPoint(0.12, 0.228, vz, ctx);
+    g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke(PROP_OUTLINE);
+  }
   drawIsoBox(
     g,
     { x0: -0.16, x1: 0.16, y0: -0.16, y1: 0.16, z0: 24, z1: 39 },
@@ -564,6 +696,30 @@ function drawFridge(g: Graphics, ctx: IsoContext): void {
     .stroke({ color: 0x475569, width: Math.max(1.2, 2 * ctx.scale) });
 }
 
+/** Draws the west-facing fridge back with a rear condenser grille on the east face. */
+function drawFridgeWest(g: Graphics, ctx: IsoContext): void {
+  drawIsoBox(
+    g,
+    { x0: -0.28, x1: 0.42, y0: -0.4, y1: 0.36, z0: 0, z1: 45 },
+    { top: 0xe2e8f0, east: 0x94a3b8, south: 0xb3c0cf },
+    ctx,
+  );
+  drawQuad(
+    g,
+    isoPoint(0.425, -0.28, 36, ctx),
+    isoPoint(0.425, 0.24, 36, ctx),
+    isoPoint(0.425, 0.24, 6, ctx),
+    isoPoint(0.425, -0.28, 6, ctx),
+    0x334155,
+    true,
+  );
+  for (const cz of [12, 18, 24, 30]) {
+    const a = isoPoint(0.428, -0.24, cz, ctx);
+    const b = isoPoint(0.428, 0.2, cz, ctx);
+    g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: 0x64748b, width: 1 });
+  }
+}
+
 function drawStove(g: Graphics, ctx: IsoContext): void {
   // Stove cabinet + low backsplash on west (-x) edge.
   drawIsoBox(
@@ -601,6 +757,39 @@ function drawStove(g: Graphics, ctx: IsoContext): void {
   );
 }
 
+/** Draws the west-facing stove back with rear backsplash and steel service panel on the east face. */
+function drawStoveWest(g: Graphics, ctx: IsoContext): void {
+  drawIsoBox(
+    g,
+    { x0: -0.3, x1: 0.42, y0: -0.4, y1: 0.4, z0: 0, z1: 23 },
+    { top: 0x334155, east: 0x94a3b8, south: 0xbac6d4 },
+    ctx,
+  );
+  for (const bx of [-0.1, 0.18]) {
+    for (const by of [-0.18, 0.18]) {
+      const pt = isoPoint(bx, by, 23.3, ctx);
+      g.ellipse(pt.x, pt.y, 4.4 * ctx.scale, 2.2 * ctx.scale)
+        .fill(0x0f172a)
+        .stroke({ color: 0x64748b, width: 1 });
+    }
+  }
+  drawIsoBox(
+    g,
+    { x0: 0.32, x1: 0.42, y0: -0.4, y1: 0.4, z0: 23, z1: 29 },
+    { top: 0xe2e8f0, east: 0xcbd5e1, south: 0x94a3b8 },
+    ctx,
+  );
+  drawQuad(
+    g,
+    isoPoint(0.425, -0.3, 19, ctx),
+    isoPoint(0.425, 0.3, 19, ctx),
+    isoPoint(0.425, 0.3, 4, ctx),
+    isoPoint(0.425, -0.3, 4, ctx),
+    0x64748b,
+    true,
+  );
+}
+
 function drawCounter(g: Graphics, ctx: IsoContext): void {
   // Base cabinet and light granite countertop.
   drawIsoBox(
@@ -623,6 +812,40 @@ function drawCounter(g: Graphics, ctx: IsoContext): void {
     isoPoint(0.14, -0.22, 24.2, ctx),
     isoPoint(0.14, 0.22, 24.2, ctx),
     isoPoint(-0.24, 0.22, 24.2, ctx),
+    0x64748b,
+    true,
+  );
+}
+
+/** Draws the west-facing kitchen counter back pushed toward +x with rear cabinet panel. */
+function drawCounterWest(g: Graphics, ctx: IsoContext): void {
+  drawIsoBox(
+    g,
+    { x0: -0.3, x1: 0.42, y0: -0.42, y1: 0.42, z0: 0, z1: 21 },
+    { top: 0xb88b5a, east: 0xa67c4e, south: 0x89623b },
+    ctx,
+  );
+  drawQuad(
+    g,
+    isoPoint(0.425, -0.32, 18, ctx),
+    isoPoint(0.425, 0.32, 18, ctx),
+    isoPoint(0.425, 0.32, 3, ctx),
+    isoPoint(0.425, -0.32, 3, ctx),
+    0x89623b,
+    true,
+  );
+  drawIsoBox(
+    g,
+    { x0: -0.34, x1: 0.44, y0: -0.44, y1: 0.44, z0: 21, z1: 24 },
+    { top: 0xe2e8f0, east: 0xcbd5e1, south: 0x94a3b8 },
+    ctx,
+  );
+  drawQuad(
+    g,
+    isoPoint(-0.14, -0.22, 24.2, ctx),
+    isoPoint(0.24, -0.22, 24.2, ctx),
+    isoPoint(0.24, 0.22, 24.2, ctx),
+    isoPoint(-0.14, 0.22, 24.2, ctx),
     0x64748b,
     true,
   );
@@ -684,6 +907,33 @@ function drawBed(g: Graphics, item: FurnitureItem, ctx: IsoContext): void {
   );
 }
 
+/** Draws the north-facing bed (low footboard on -y, blanket, pillow, tall headboard in front on +y). */
+function drawBedNorth(g: Graphics, item: FurnitureItem, ctx: IsoContext): void {
+  const blanket = pickBoxPalette(item.id, BED_BLANKET_PALETTE);
+  drawIsoBox(g, { x0: -0.42, x1: 0.42, y0: -0.44, y1: -0.36, z0: 0, z1: 19 }, WOOD_WALNUT, ctx);
+  drawIsoBox(g, { x0: -0.4, x1: 0.4, y0: -0.38, y1: 1.34, z0: 3, z1: 10 }, WOOD_OAK, ctx);
+  drawIsoBox(
+    g,
+    { x0: -0.38, x1: 0.38, y0: -0.36, y1: 1.32, z0: 10, z1: 16 },
+    { top: 0xf8fafc, east: 0xe2e8f0, south: 0xcbd5e1 },
+    ctx,
+  );
+  drawIsoBox(g, { x0: -0.4, x1: 0.4, y0: -0.38, y1: 0.84, z0: 12, z1: 18 }, blanket, ctx);
+  drawIsoBox(
+    g,
+    { x0: -0.4, x1: 0.4, y0: 0.8, y1: 0.92, z0: 16, z1: 18.5 },
+    { top: 0xf8fafc, east: 0xe2e8f0, south: 0xcbd5e1 },
+    ctx,
+  );
+  drawIsoBox(
+    g,
+    { x0: -0.3, x1: 0.3, y0: 0.94, y1: 1.28, z0: 16, z1: 20 },
+    { top: 0xffffff, east: 0xe2e8f0, south: 0xd4dde8 },
+    ctx,
+  );
+  drawIsoBox(g, { x0: -0.42, x1: 0.42, y0: 1.34, y1: 1.46, z0: 0, z1: 27 }, WOOD_WALNUT, ctx);
+}
+
 function drawNightstand(g: Graphics, ctx: IsoContext): void {
   drawIsoBox(
     g,
@@ -717,9 +967,38 @@ function drawNightstand(g: Graphics, ctx: IsoContext): void {
   );
 }
 
-function drawSofa(g: Graphics, item: FurnitureItem, ctx: IsoContext): void {
-  const fabric = pickBoxPalette(item.id, SOFA_FABRIC_PALETTE);
+/** Draws the north-facing nightstand back (solid oak rear panel, bedside lamp on top). */
+function drawNightstandNorth(g: Graphics, ctx: IsoContext): void {
+  drawIsoBox(
+    g,
+    { x0: -0.28, x1: 0.28, y0: -0.24, y1: 0.34, z0: 0, z1: 16 },
+    WOOD_OAK,
+    ctx,
+  );
+  drawQuad(
+    g,
+    isoPoint(-0.22, 0.345, 13, ctx),
+    isoPoint(0.22, 0.345, 13, ctx),
+    isoPoint(0.22, 0.345, 3, ctx),
+    isoPoint(-0.22, 0.345, 3, ctx),
+    0x734e32,
+    true,
+  );
+  drawIsoBox(
+    g,
+    { x0: -0.07, x1: 0.07, y0: -0.04, y1: 0.1, z0: 16, z1: 21 },
+    METAL_DARK,
+    ctx,
+  );
+  drawIsoBox(
+    g,
+    { x0: -0.14, x1: 0.14, y0: -0.11, y1: 0.17, z0: 21, z1: 28 },
+    { top: 0xfef3c7, east: 0xfde68a, south: 0xf5d07a },
+    ctx,
+  );
+}
 
+function drawSofaBody(g: Graphics, fabric: IsoBoxColors, ctx: IsoContext): void {
   drawGroundShadow(g, 0.5, 0, 38, 16, ctx, 0.2);
 
   // Backrest along north (-y) edge.
@@ -732,6 +1011,49 @@ function drawSofa(g: Graphics, item: FurnitureItem, ctx: IsoContext): void {
   // Left (west) and right (east) armrests.
   drawIsoBox(g, { x0: -0.44, x1: -0.3, y0: -0.38, y1: 0.38, z0: 3, z1: 18 }, fabric, ctx);
   drawIsoBox(g, { x0: 1.3, x1: 1.44, y0: -0.38, y1: 0.38, z0: 3, z1: 18 }, fabric, ctx);
+}
+
+/** Draws the north-facing sofa back (cushions and arms behind, tall upholstered backrest in front on +y). */
+function drawSofaBackBody(g: Graphics, fabric: IsoBoxColors, ctx: IsoContext): void {
+  drawGroundShadow(g, 0.5, 0, 38, 16, ctx, 0.2);
+  drawIsoBox(g, { x0: -0.44, x1: -0.3, y0: -0.38, y1: 0.18, z0: 3, z1: 18 }, fabric, ctx);
+  drawIsoBox(g, { x0: -0.32, x1: 0.49, y0: -0.36, y1: 0.16, z0: 3, z1: 13 }, fabric, ctx);
+  drawIsoBox(g, { x0: 0.51, x1: 1.32, y0: -0.36, y1: 0.16, z0: 3, z1: 13 }, fabric, ctx);
+  drawIsoBox(g, { x0: 1.3, x1: 1.44, y0: -0.38, y1: 0.18, z0: 3, z1: 18 }, fabric, ctx);
+  drawIsoBox(g, { x0: -0.44, x1: 1.44, y0: 0.16, y1: 0.4, z0: 3, z1: 23 }, fabric, ctx);
+  const seamL = isoPoint(-0.34, 0.405, 14, ctx);
+  const seamR = isoPoint(1.34, 0.405, 14, ctx);
+  g.moveTo(seamL.x, seamL.y).lineTo(seamR.x, seamR.y).stroke(PROP_OUTLINE);
+}
+
+function drawSofa(g: Graphics, item: FurnitureItem, ctx: IsoContext): void {
+  drawSofaBody(g, pickBoxPalette(item.id, SOFA_FABRIC_PALETTE), ctx);
+}
+
+function drawSofaNorth(g: Graphics, item: FurnitureItem, ctx: IsoContext): void {
+  drawSofaBackBody(g, pickBoxPalette(item.id, SOFA_FABRIC_PALETTE), ctx);
+}
+
+function drawWaitingSofa(g: Graphics, ctx: IsoContext): void {
+  drawSofaBody(g, WAITING_SEAT_FABRIC, ctx);
+
+  // Amber piping trim along the top backrest edge.
+  drawIsoBox(
+    g,
+    { x0: -0.38, x1: 1.38, y0: -0.38, y1: -0.18, z0: 23, z1: 24.5 },
+    WAITING_TRIM_AMBER,
+    ctx,
+  );
+}
+
+function drawWaitingSofaNorth(g: Graphics, ctx: IsoContext): void {
+  drawSofaBackBody(g, WAITING_SEAT_FABRIC, ctx);
+  drawIsoBox(
+    g,
+    { x0: -0.4, x1: 1.4, y0: 0.18, y1: 0.38, z0: 23, z1: 24.5 },
+    WAITING_TRIM_AMBER,
+    ctx,
+  );
 }
 
 function drawSmallTable(g: Graphics, ctx: IsoContext): void {
@@ -796,33 +1118,84 @@ function drawChairSeatAndBack(g: Graphics, options: ChairBodyOptions, ctx: IsoCo
   }
 }
 
+function sideArmBoxes(
+  facing: CardinalDirection,
+  innerOffset: number,
+  outerOffset: number,
+  spanHalf: number,
+  zRange: readonly [number, number],
+): readonly [IsoBoxSpec, IsoBoxSpec] {
+  const [z0, z1] = zRange;
+  if (facing === "south" || facing === "north") {
+    return [
+      { x0: -outerOffset, x1: -innerOffset, y0: -spanHalf, y1: spanHalf, z0, z1 },
+      { x0: innerOffset, x1: outerOffset, y0: -spanHalf, y1: spanHalf, z0, z1 },
+    ];
+  }
+  return [
+    { x0: -spanHalf, x1: spanHalf, y0: -outerOffset, y1: -innerOffset, z0, z1 },
+    { x0: -spanHalf, x1: spanHalf, y0: innerOffset, y1: outerOffset, z0, z1 },
+  ];
+}
+
 /** Draws an executive upholstered armchair oriented according to its `facing`. */
-function drawExecutiveChair(g: Graphics, facing: CardinalDirection, ctx: IsoContext): void {
+function drawArmchair(
+  g: Graphics,
+  facing: CardinalDirection,
+  upholstery: IsoBoxColors,
+  frame: IsoBoxColors,
+  ctx: IsoContext,
+): void {
   drawGroundShadow(g, 0, 0, 14, 7, ctx, 0.22);
-  drawFourLegs(g, [-0.24, 0.16], [-0.24, 0.16], 0.08, [0, 12], WOOD_WALNUT, ctx);
+  drawFourLegs(g, [-0.24, 0.16], [-0.24, 0.16], 0.08, [0, 12], frame, ctx);
 
-  const runsAlongY = facing === "south" || facing === "north";
-  const backArm: IsoBoxSpec = runsAlongY
-    ? { x0: -0.28, x1: -0.2, y0: -0.22, y1: 0.22, z0: 14, z1: 20 }
-    : { x0: -0.22, x1: 0.22, y0: -0.28, y1: -0.2, z0: 14, z1: 20 };
-  const frontArm: IsoBoxSpec = runsAlongY
-    ? { x0: 0.2, x1: 0.28, y0: -0.22, y1: 0.22, z0: 14, z1: 20 }
-    : { x0: -0.22, x1: 0.22, y0: 0.2, y1: 0.28, z0: 14, z1: 20 };
-
-  drawIsoBox(g, backArm, WOOD_WALNUT, ctx);
+  const [backArm, frontArm] = sideArmBoxes(facing, 0.2, 0.28, 0.22, [14, 20]);
+  drawIsoBox(g, backArm, frame, ctx);
   drawChairSeatAndBack(
     g,
     {
       facing,
-      seatColors: EXECUTIVE_CHAIR_LEATHER,
-      backColors: EXECUTIVE_CHAIR_LEATHER,
+      seatColors: upholstery,
+      backColors: upholstery,
       backThickness: 0.1,
       backZ: [14, 30],
       seatZ: [12, 16],
     },
     ctx,
   );
-  drawIsoBox(g, frontArm, WOOD_WALNUT, ctx);
+  drawIsoBox(g, frontArm, frame, ctx);
+}
+
+function drawExecutiveChair(g: Graphics, facing: CardinalDirection, ctx: IsoContext): void {
+  drawArmchair(g, facing, EXECUTIVE_CHAIR_LEATHER, WOOD_WALNUT, ctx);
+}
+
+/** Draws a waiting-role armchair with plum fabric and amber backrest piping. */
+function drawWaitingChair(g: Graphics, facing: CardinalDirection, ctx: IsoContext): void {
+  drawArmchair(g, facing, WAITING_SEAT_FABRIC, WOOD_WALNUT, ctx);
+
+  const outer = 0.26;
+  const inner = 0.18;
+  let trimBox: IsoBoxSpec;
+  switch (facing) {
+    case "east":
+      trimBox = { x0: -outer, x1: -inner, y0: -0.21, y1: 0.21, z0: 30, z1: 31.2 };
+      break;
+    case "west":
+      trimBox = { x0: inner, x1: outer, y0: -0.21, y1: 0.21, z0: 30, z1: 31.2 };
+      break;
+    case "south":
+      trimBox = { x0: -0.21, x1: 0.21, y0: -outer, y1: -inner, z0: 30, z1: 31.2 };
+      break;
+    case "north":
+      trimBox = { x0: -0.21, x1: 0.21, y0: inner, y1: outer, z0: 30, z1: 31.2 };
+      break;
+    default: {
+      const unreachable: never = facing;
+      throw new Error(`Unhandled facing: ${String(unreachable)}`);
+    }
+  }
+  drawIsoBox(g, trimBox, WAITING_TRIM_AMBER, ctx);
 }
 
 /** Draws a procedural isometric office chair oriented according to its seat `facing`. */
@@ -1131,6 +1504,80 @@ function drawMailCubbies(g: Graphics, ctx: IsoContext): void {
   );
 }
 
+/** Draws the north-facing mail cubbies back (solid walnut rear panel, crown shelf, top parcels). */
+function drawMailCubbiesNorth(g: Graphics, ctx: IsoContext): void {
+  drawIsoBox(g, { x0: -0.42, x1: 1.42, y0: -0.14, y1: 0.44, z0: 0, z1: 42 }, WOOD_WALNUT, ctx);
+  drawQuad(
+    g,
+    isoPoint(-0.34, 0.445, 39, ctx),
+    isoPoint(1.34, 0.445, 39, ctx),
+    isoPoint(1.34, 0.445, 4, ctx),
+    isoPoint(-0.34, 0.445, 4, ctx),
+    0x4a2f1d,
+    true,
+  );
+  for (const sx of [0.22, 0.78]) {
+    const top = isoPoint(sx, 0.448, 39, ctx);
+    const bot = isoPoint(sx, 0.448, 4, ctx);
+    g.moveTo(top.x, top.y).lineTo(bot.x, bot.y).stroke(PROP_OUTLINE);
+  }
+  drawIsoBox(g, { x0: -0.44, x1: 1.44, y0: -0.18, y1: 0.46, z0: 42, z1: 45 }, WOOD_OAK, ctx);
+  drawParcelBox(
+    g,
+    { x0: -0.28, x1: 0.24, y0: -0.06, y1: 0.34, z0: 45, z1: 52 },
+    KRAFT_BOX_PALETTES[0],
+    ctx,
+    { tape: true, labelTag: true },
+  );
+  drawParcelBox(
+    g,
+    { x0: 0.64, x1: 1.2, y0: -0.08, y1: 0.32, z0: 45, z1: 51 },
+    KRAFT_BOX_PALETTES[2] ?? KRAFT_BOX_PALETTES[0],
+    ctx,
+    { twine: true, labelTag: true },
+  );
+}
+
+function drawServiceBell(g: Graphics, u: number, v: number, ctx: IsoContext): void {
+  const bellBase = isoPoint(u, v, 23.4, ctx);
+  const bellDome = isoPoint(u, v, 25.4, ctx);
+  const bellButton = isoPoint(u, v, 27.6, ctx);
+  g.ellipse(bellBase.x, bellBase.y, 4.6 * ctx.scale, 2.4 * ctx.scale)
+    .fill(METAL_DARK.south)
+    .stroke(PROP_OUTLINE)
+    .circle(bellDome.x, bellDome.y, 3.6 * ctx.scale)
+    .fill(BRASS_BRIGHT)
+    .stroke(PROP_OUTLINE)
+    .circle(bellButton.x, bellButton.y, 1.3 * ctx.scale)
+    .fill(0xfef08a)
+    .stroke(PROP_OUTLINE);
+}
+
+function drawPostalScale(
+  g: Graphics,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  ctx: IsoContext,
+): void {
+  drawIsoBox(g, { x0, x1, y0, y1, z0: 23, z1: 28 }, METAL_DARK, ctx);
+  const dialPt = isoPoint((x0 + x1) / 2, y1 + 0.005, 25.5, ctx);
+  const needleSign = ctx.mirror ? -1 : 1;
+  g.circle(dialPt.x, dialPt.y, 2.4 * ctx.scale)
+    .fill(BRASS_BRIGHT)
+    .stroke(PROP_OUTLINE)
+    .moveTo(dialPt.x, dialPt.y)
+    .lineTo(dialPt.x + 1.4 * needleSign * ctx.scale, dialPt.y - 1.2 * ctx.scale)
+    .stroke({ color: PROP_OUTLINE_COLOR, width: 1 });
+  drawIsoBox(
+    g,
+    { x0: x0 - 0.03, x1: x1 + 0.03, y0: y0 - 0.03, y1: y1 + 0.03, z0: 28, z1: 29.4 },
+    { top: 0xe2e8f0, east: 0xcbd5e1, south: 0x94a3b8 },
+    ctx,
+  );
+}
+
 function drawSortingCounter(g: Graphics, ctx: IsoContext): void {
   drawGroundShadow(g, 0, 0, 22, 11, ctx, 0.2);
 
@@ -1169,39 +1616,10 @@ function drawSortingCounter(g: Graphics, ctx: IsoContext): void {
   );
 
   // Brass counter service bell on the -x/-y customer side.
-  const bellBase = isoPoint(-0.18, -0.22, 23.4, ctx);
-  const bellDome = isoPoint(-0.18, -0.22, 25.4, ctx);
-  const bellButton = isoPoint(-0.18, -0.22, 27.6, ctx);
-  g.ellipse(bellBase.x, bellBase.y, 4.6 * ctx.scale, 2.4 * ctx.scale)
-    .fill(METAL_DARK.south)
-    .stroke(PROP_OUTLINE)
-    .circle(bellDome.x, bellDome.y, 3.6 * ctx.scale)
-    .fill(BRASS_BRIGHT)
-    .stroke(PROP_OUTLINE)
-    .circle(bellButton.x, bellButton.y, 1.3 * ctx.scale)
-    .fill(0xfef08a)
-    .stroke(PROP_OUTLINE);
+  drawServiceBell(g, -0.18, -0.22, ctx);
 
   // Postal parcel scale on the +x/-y corner (steel housing, brass dial, silver weighing pan).
-  drawIsoBox(
-    g,
-    { x0: 0.08, x1: 0.34, y0: -0.34, y1: -0.08, z0: 23, z1: 28 },
-    METAL_DARK,
-    ctx,
-  );
-  const dialPt = isoPoint(0.21, -0.075, 25.5, ctx);
-  g.circle(dialPt.x, dialPt.y, 2.4 * ctx.scale)
-    .fill(BRASS_BRIGHT)
-    .stroke(PROP_OUTLINE)
-    .moveTo(dialPt.x, dialPt.y)
-    .lineTo(dialPt.x + 1.4 * ctx.scale, dialPt.y - 1.2 * ctx.scale)
-    .stroke({ color: PROP_OUTLINE_COLOR, width: 1 });
-  drawIsoBox(
-    g,
-    { x0: 0.05, x1: 0.37, y0: -0.37, y1: -0.05, z0: 28, z1: 29.4 },
-    { top: 0xe2e8f0, east: 0xcbd5e1, south: 0x94a3b8 },
-    ctx,
-  );
+  drawPostalScale(g, 0.08, 0.34, -0.34, -0.08, ctx);
 
   // Blank postal slip pad on the -x/+y side.
   drawIsoBox(
@@ -1226,61 +1644,387 @@ function drawSortingCounter(g: Graphics, ctx: IsoContext): void {
   );
 }
 
-function drawCafeCounter(g: Graphics, ctx: IsoContext): void {
-  // Espresso-wood paneled café service counter along the north wall, facing south (+y).
+/** Draws the east-facing sorting counter (scale & parcel on -x staff side, bell & slip pad on +x customer side). */
+function drawSortingCounterEast(g: Graphics, ctx: IsoContext): void {
+  drawGroundShadow(g, 0, 0, 22, 11, ctx, 0.2);
+  drawIsoBox(g, { x0: -0.38, x1: 0.36, y0: -0.4, y1: 0.4, z0: 0, z1: 19 }, WOOD_WALNUT, ctx);
+  drawQuad(
+    g,
+    isoPoint(-0.36, 0.405, 18.2, ctx),
+    isoPoint(0.34, 0.405, 18.2, ctx),
+    isoPoint(0.34, 0.405, 14.8, ctx),
+    isoPoint(-0.36, 0.405, 14.8, ctx),
+    POST_OFFICE_ACCENT_COLOR,
+    true,
+  );
+  drawQuad(
+    g,
+    isoPoint(-0.26, 0.405, 13, ctx),
+    isoPoint(0.24, 0.405, 13, ctx),
+    isoPoint(0.24, 0.405, 3.5, ctx),
+    isoPoint(-0.26, 0.405, 3.5, ctx),
+    0x3b2618,
+    true,
+  );
+  drawIsoBox(g, { x0: -0.42, x1: 0.4, y0: -0.42, y1: 0.42, z0: 19, z1: 23 }, WOOD_OAK, ctx);
+
+  drawPostalScale(g, -0.34, -0.08, -0.34, -0.08, ctx);
+  drawServiceBell(g, 0.18, -0.22, ctx);
+
+  drawParcelBox(
+    g,
+    { x0: -0.34, x1: -0.04, y0: 0.04, y1: 0.34, z0: 23, z1: 31 },
+    KRAFT_BOX_PALETTES[0],
+    ctx,
+    { tape: true, labelTag: true, stampAccent: BRASS_SHADE },
+  );
+
+  drawIsoBox(
+    g,
+    { x0: 0.04, x1: 0.32, y0: 0.04, y1: 0.32, z0: 23, z1: 25.2 },
+    { top: PARCEL_LABEL_COLOR, east: 0xe2e8f0, south: 0xcbd5e1 },
+    ctx,
+  );
+  const s0 = isoPoint(0.1, 0.18, 25.4, ctx);
+  const s1 = isoPoint(0.26, 0.18, 25.4, ctx);
+  g.moveTo(s0.x, s0.y)
+    .lineTo(s1.x, s1.y)
+    .stroke({ color: POST_OFFICE_ACCENT_COLOR, width: Math.max(1, 1.4 * ctx.scale) });
+}
+
+const CREAM_MARBLE_TOP: IsoBoxColors = { top: 0xf5efe6, east: 0xe3d8c7, south: 0xcfc2ae };
+
+function drawCafeCounterBase(
+  g: Graphics,
+  ctx: IsoContext,
+  options: {
+    readonly panelHalfW: number;
+    readonly panelZ: readonly [number, number];
+    readonly panelFill: number;
+    readonly topColors: IsoBoxColors;
+  },
+): void {
+  const [pz0, pz1] = options.panelZ;
   drawIsoBox(
     g,
     { x0: -0.44, x1: 0.44, y0: -0.42, y1: 0.34, z0: 0, z1: 21 },
     WOOD_WALNUT,
     ctx,
   );
-  // Decorative recessed wood panel on the south face.
   drawQuad(
     g,
-    isoPoint(-0.34, 0.345, 17, ctx),
-    isoPoint(0.34, 0.345, 17, ctx),
-    isoPoint(0.34, 0.345, 4, ctx),
-    isoPoint(-0.34, 0.345, 4, ctx),
-    0x734e32,
+    isoPoint(-options.panelHalfW, 0.345, pz1, ctx),
+    isoPoint(options.panelHalfW, 0.345, pz1, ctx),
+    isoPoint(options.panelHalfW, 0.345, pz0, ctx),
+    isoPoint(-options.panelHalfW, 0.345, pz0, ctx),
+    options.panelFill,
     true,
   );
-
-  // Cream marble countertop.
   drawIsoBox(
     g,
     { x0: -0.46, x1: 0.46, y0: -0.44, y1: 0.38, z0: 21, z1: 24.5 },
-    { top: 0xf5efe6, east: 0xe3d8c7, south: 0xcfc2ae },
+    options.topColors,
     ctx,
   );
+}
 
-  // Brushed-steel espresso machine on the -x side with copper accent bar.
+/** Shared back-side cabinet base for north-facing café, snack, and food counters. */
+function drawCafeCounterBackBase(g: Graphics, ctx: IsoContext, topColors: IsoBoxColors): void {
+  drawIsoBox(g, { x0: -0.44, x1: 0.44, y0: -0.34, y1: 0.42, z0: 0, z1: 21 }, WOOD_WALNUT, ctx);
+  drawQuad(
+    g,
+    isoPoint(-0.34, 0.425, 16, ctx),
+    isoPoint(0.34, 0.425, 16, ctx),
+    isoPoint(0.34, 0.425, 4, ctx),
+    isoPoint(-0.34, 0.425, 4, ctx),
+    0x3b2618,
+    true,
+  );
+  drawIsoBox(g, { x0: -0.46, x1: 0.46, y0: -0.38, y1: 0.44, z0: 21, z1: 24.5 }, topColors, ctx);
+}
+
+function drawEspressoMachine(
+  g: Graphics,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  ctx: IsoContext,
+): void {
   drawIsoBox(
     g,
-    { x0: -0.36, x1: -0.02, y0: -0.32, y1: 0.12, z0: 24.5, z1: 36.5 },
+    { x0, x1, y0, y1, z0: 24.5, z1: 36.5 },
     { top: 0x94a3b8, east: 0x64748b, south: 0x475569 },
     ctx,
   );
   drawIsoBox(
     g,
-    { x0: -0.36, x1: -0.02, y0: -0.32, y1: 0.12, z0: 36.5, z1: 38.5 },
+    { x0, x1, y0, y1, z0: 36.5, z1: 38.5 },
     { top: 0xf59e0b, east: 0xd97706, south: 0xb45309 },
     ctx,
   );
+}
 
-  // Warm pastry under a glass display dome on the +x side.
-  const pastryPt = isoPoint(0.22, -0.04, 27, ctx);
+function drawPastryDome(g: Graphics, u: number, v: number, ctx: IsoContext): void {
+  const pastryPt = isoPoint(u, v, 27, ctx);
   g.circle(pastryPt.x, pastryPt.y, 4.2 * ctx.scale)
     .fill(0xd97706)
     .stroke(PROP_OUTLINE)
     .circle(pastryPt.x, pastryPt.y - 1.5 * ctx.scale, 6.2 * ctx.scale)
     .fill({ color: 0xe0f2fe, alpha: 0.45 })
     .stroke(PROP_OUTLINE);
+}
+
+function drawGlassShowcase(
+  g: Graphics,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  ctx: IsoContext,
+): void {
+  const nw = isoPoint(x0, y0, 34.5, ctx);
+  const ne = isoPoint(x1, y0, 34.5, ctx);
+  const se = isoPoint(x1, y1, 34.5, ctx);
+  const sw = isoPoint(x0, y1, 34.5, ctx);
+  const bSe = isoPoint(x1, y1, 26, ctx);
+  const bSw = isoPoint(x0, y1, 26, ctx);
+  const bNe = isoPoint(x1, y0, 26, ctx);
+  drawQuad(g, sw, se, bSe, bSw, 0xe0f2fe, true, 0.35);
+  drawQuad(g, se, ne, bNe, bSe, 0xbae6fd, true, 0.35);
+  drawQuad(g, nw, ne, se, sw, 0xf0f9ff, true, 0.38);
+}
+
+function drawCafeCounter(g: Graphics, ctx: IsoContext): void {
+  // Espresso-wood paneled café service counter along the north wall, facing south (+y).
+  drawCafeCounterBase(g, ctx, {
+    panelHalfW: 0.34,
+    panelZ: [4, 17],
+    panelFill: 0x734e32,
+    topColors: CREAM_MARBLE_TOP,
+  });
+
+  // Brushed-steel espresso machine on the -x side with copper accent bar.
+  drawEspressoMachine(g, -0.36, -0.02, -0.32, 0.12, ctx);
+
+  // Warm pastry under a glass display dome on the +x side.
+  drawPastryDome(g, 0.22, -0.04, ctx);
 
   // Small white coffee cup on the front ledge.
   const mugPt = isoPoint(-0.18, 0.24, 26, ctx);
   g.circle(mugPt.x, mugPt.y, 2.3 * ctx.scale)
     .fill(0xf8fafc)
     .stroke(PROP_OUTLINE);
+}
+
+/** Draws the north-facing café counter (barista back shelf on +y, espresso & pastry reversed toward -y). */
+function drawCafeCounterNorth(g: Graphics, ctx: IsoContext): void {
+  drawCafeCounterBackBase(g, ctx, CREAM_MARBLE_TOP);
+
+  const mugPt = isoPoint(0.18, -0.24, 26, ctx);
+  g.circle(mugPt.x, mugPt.y, 2.3 * ctx.scale)
+    .fill(0xf8fafc)
+    .stroke(PROP_OUTLINE);
+  drawPastryDome(g, -0.22, 0.04, ctx);
+  drawEspressoMachine(g, 0.02, 0.36, -0.12, 0.32, ctx);
+}
+
+function drawSnackCounter(g: Graphics, ctx: IsoContext): void {
+  // Café walnut counter base with warm amber snack-bar apron and cream marble top.
+  drawCafeCounterBase(g, ctx, {
+    panelHalfW: 0.36,
+    panelZ: [13.5, 18],
+    panelFill: 0xd97706,
+    topColors: CREAM_MARBLE_TOP,
+  });
+
+  // Pastry tray with colorful snacks (croissant, pink frosted donut, berry tart) inside a glass case.
+  drawIsoBox(
+    g,
+    { x0: -0.38, x1: 0.1, y0: -0.34, y1: 0.24, z0: 24.5, z1: 26 },
+    { top: 0xfef3c7, east: 0xe2e8f0, south: 0xcbd5e1 },
+    ctx,
+  );
+  const snacks: readonly { readonly u: number; readonly v: number; readonly color: number }[] = [
+    { u: -0.26, v: -0.16, color: 0xf59e0b },
+    { u: -0.06, v: -0.14, color: 0xf472b6 },
+    { u: -0.24, v: 0.08, color: 0xe11d48 },
+    { u: -0.04, v: 0.08, color: 0xfbbf24 },
+  ];
+  for (const snack of snacks) {
+    const pt = isoPoint(snack.u, snack.v, 28, ctx);
+    g.circle(pt.x, pt.y, 2.8 * ctx.scale).fill(snack.color).stroke(PROP_OUTLINE);
+  }
+
+  // Translucent glass pastry showcase cover.
+  drawGlassShowcase(g, -0.38, 0.1, -0.34, 0.24, ctx);
+
+  // Cookie jar and wrapped snack bars on the +x side.
+  drawIsoBox(
+    g,
+    { x0: 0.16, x1: 0.36, y0: -0.3, y1: -0.08, z0: 24.5, z1: 33 },
+    { top: 0x38bdf8, east: 0xbae6fd, south: 0x7dd3fc },
+    ctx,
+  );
+  drawIsoBox(
+    g,
+    { x0: 0.16, x1: 0.38, y0: 0.04, y1: 0.28, z0: 24.5, z1: 27 },
+    { top: 0x22c55e, east: 0x16a34a, south: 0x15803d },
+    ctx,
+  );
+}
+
+/** Draws the north-facing snack counter (staff back shelf on +y, pastry showcase & cookie jar reversed). */
+function drawSnackCounterNorth(g: Graphics, ctx: IsoContext): void {
+  drawCafeCounterBackBase(g, ctx, CREAM_MARBLE_TOP);
+
+  drawIsoBox(
+    g,
+    { x0: -0.38, x1: -0.16, y0: -0.28, y1: -0.04, z0: 24.5, z1: 27 },
+    { top: 0x22c55e, east: 0x16a34a, south: 0x15803d },
+    ctx,
+  );
+  drawIsoBox(
+    g,
+    { x0: -0.36, x1: -0.16, y0: 0.08, y1: 0.3, z0: 24.5, z1: 33 },
+    { top: 0x38bdf8, east: 0xbae6fd, south: 0x7dd3fc },
+    ctx,
+  );
+
+  drawIsoBox(
+    g,
+    { x0: -0.1, x1: 0.38, y0: -0.24, y1: 0.34, z0: 24.5, z1: 26 },
+    { top: 0xfef3c7, east: 0xe2e8f0, south: 0xcbd5e1 },
+    ctx,
+  );
+  for (const snack of [
+    { u: 0.26, v: 0.16, color: 0xf59e0b },
+    { u: 0.06, v: 0.14, color: 0xf472b6 },
+    { u: 0.24, v: -0.08, color: 0xe11d48 },
+    { u: 0.04, v: -0.08, color: 0xfbbf24 },
+  ] as const) {
+    const pt = isoPoint(snack.u, snack.v, 28, ctx);
+    g.circle(pt.x, pt.y, 2.8 * ctx.scale).fill(snack.color).stroke(PROP_OUTLINE);
+  }
+  drawGlassShowcase(g, -0.1, 0.38, -0.24, 0.34, ctx);
+}
+
+function drawFoodCounter(g: Graphics, ctx: IsoContext): void {
+  // Café hot-food counter with sage-green front band and brushed-slate serving deck.
+  drawCafeCounterBase(g, ctx, {
+    panelHalfW: 0.36,
+    panelZ: [13.5, 18],
+    panelFill: 0x15803d,
+    topColors: { top: 0xe2e8f0, east: 0xcbd5e1, south: 0x94a3b8 },
+  });
+
+  // Recessed stainless steam-table well with three warm meal pans (soup, greens, savory entrée).
+  drawQuad(
+    g,
+    isoPoint(-0.38, -0.34, 24.7, ctx),
+    isoPoint(0.38, -0.34, 24.7, ctx),
+    isoPoint(0.38, 0.08, 24.7, ctx),
+    isoPoint(-0.38, 0.08, 24.7, ctx),
+    0x475569,
+    true,
+  );
+  const pans: readonly { readonly x0: number; readonly x1: number; readonly fill: number }[] = [
+    { x0: -0.34, x1: -0.14, fill: 0xeab308 },
+    { x0: -0.1, x1: 0.1, fill: 0x22c55e },
+    { x0: 0.14, x1: 0.34, fill: 0xb45309 },
+  ];
+  for (const pan of pans) {
+    drawQuad(
+      g,
+      isoPoint(pan.x0, -0.28, 25, ctx),
+      isoPoint(pan.x1, -0.28, 25, ctx),
+      isoPoint(pan.x1, 0.02, 25, ctx),
+      isoPoint(pan.x0, 0.02, 25, ctx),
+      pan.fill,
+      true,
+    );
+  }
+
+  // Plated meal resting on the front serving ledge.
+  const platePt = isoPoint(-0.08, 0.24, 25.4, ctx);
+  g.ellipse(platePt.x, platePt.y, 4.6 * ctx.scale, 2.5 * ctx.scale)
+    .fill(0xf8fafc)
+    .stroke(PROP_OUTLINE)
+    .ellipse(platePt.x, platePt.y, 2.6 * ctx.scale, 1.4 * ctx.scale)
+    .fill(0xd97706);
+
+  // Stainless sneeze-guard posts and glass canopy bar above the steam table.
+  for (const px of [-0.36, 0.36]) {
+    const bot = isoPoint(px, -0.34, 24.5, ctx);
+    const top = isoPoint(px, -0.34, 35, ctx);
+    g.moveTo(bot.x, bot.y)
+      .lineTo(top.x, top.y)
+      .stroke({ color: 0x94a3b8, width: Math.max(1.2, 1.8 * ctx.scale) });
+  }
+  drawQuad(
+    g,
+    isoPoint(-0.38, -0.36, 35, ctx),
+    isoPoint(0.38, -0.36, 35, ctx),
+    isoPoint(0.38, 0.02, 33, ctx),
+    isoPoint(-0.38, 0.02, 33, ctx),
+    0xe0f2fe,
+    true,
+    0.42,
+  );
+}
+
+/** Draws the north-facing hot-food counter (staff back shelf on +y, sneeze guard & steam well reversed). */
+function drawFoodCounterNorth(g: Graphics, ctx: IsoContext): void {
+  drawCafeCounterBackBase(g, ctx, { top: 0xe2e8f0, east: 0xcbd5e1, south: 0x94a3b8 });
+
+  const platePt = isoPoint(0.08, -0.24, 25.4, ctx);
+  g.ellipse(platePt.x, platePt.y, 4.6 * ctx.scale, 2.5 * ctx.scale)
+    .fill(0xf8fafc)
+    .stroke(PROP_OUTLINE)
+    .ellipse(platePt.x, platePt.y, 2.6 * ctx.scale, 1.4 * ctx.scale)
+    .fill(0xd97706);
+
+  drawQuad(
+    g,
+    isoPoint(-0.38, -0.08, 24.7, ctx),
+    isoPoint(0.38, -0.08, 24.7, ctx),
+    isoPoint(0.38, 0.34, 24.7, ctx),
+    isoPoint(-0.38, 0.34, 24.7, ctx),
+    0x475569,
+    true,
+  );
+  for (const pan of [
+    { x0: -0.34, x1: -0.14, fill: 0xb45309 },
+    { x0: -0.1, x1: 0.1, fill: 0x22c55e },
+    { x0: 0.14, x1: 0.34, fill: 0xeab308 },
+  ] as const) {
+    drawQuad(
+      g,
+      isoPoint(pan.x0, -0.02, 25, ctx),
+      isoPoint(pan.x1, -0.02, 25, ctx),
+      isoPoint(pan.x1, 0.28, 25, ctx),
+      isoPoint(pan.x0, 0.28, 25, ctx),
+      pan.fill,
+      true,
+    );
+  }
+  for (const px of [-0.36, 0.36]) {
+    const bot = isoPoint(px, 0.34, 24.5, ctx);
+    const top = isoPoint(px, 0.34, 35, ctx);
+    g.moveTo(bot.x, bot.y)
+      .lineTo(top.x, top.y)
+      .stroke({ color: 0x94a3b8, width: Math.max(1.2, 1.8 * ctx.scale) });
+  }
+  drawQuad(
+    g,
+    isoPoint(-0.38, -0.02, 33, ctx),
+    isoPoint(0.38, -0.02, 33, ctx),
+    isoPoint(0.38, 0.36, 35, ctx),
+    isoPoint(-0.38, 0.36, 35, ctx),
+    0xe0f2fe,
+    true,
+    0.42,
+  );
 }
 
 function drawCafeTable(g: Graphics, ctx: IsoContext): void {
@@ -1464,8 +2208,55 @@ function drawStampDesk(g: Graphics, ctx: IsoContext): void {
     .stroke(PROP_OUTLINE);
 }
 
+/** Draws the east-facing review stamp desk (ink pads & stamp on -x, approval ledger on +x). */
+function drawStampDeskEast(g: Graphics, ctx: IsoContext): void {
+  drawGroundShadow(g, 0, 0, 21, 10, ctx, 0.2);
+  drawFourLegs(g, [-0.36, 0.26], [-0.36, 0.26], 0.1, [0, 19], METAL_DARK, ctx);
+  drawIsoBox(g, { x0: -0.4, x1: 0.4, y0: -0.4, y1: 0.4, z0: 19, z1: 23 }, WOOD_WALNUT, ctx);
+
+  drawIsoBox(
+    g,
+    { x0: -0.32, x1: -0.1, y0: -0.32, y1: -0.08, z0: 23, z1: 25 },
+    { top: 0x22c55e, east: 0x16a34a, south: 0x15803d },
+    ctx,
+  );
+  drawIsoBox(
+    g,
+    { x0: -0.32, x1: -0.1, y0: 0.04, y1: 0.28, z0: 23, z1: 25 },
+    { top: 0xef4444, east: 0xdc2626, south: 0xb91c1c },
+    ctx,
+  );
+  drawIsoBox(
+    g,
+    { x0: -0.24, x1: -0.08, y0: -0.08, y1: 0.06, z0: 23, z1: 25.5 },
+    METAL_DARK,
+    ctx,
+  );
+  const knob = isoPoint(-0.16, -0.01, 29.5, ctx);
+  const stemBase = isoPoint(-0.16, -0.01, 25.5, ctx);
+  g.moveTo(stemBase.x, stemBase.y)
+    .lineTo(knob.x, knob.y)
+    .stroke({ color: 0x89623b, width: Math.max(1.5, 2.2 * ctx.scale) })
+    .circle(knob.x, knob.y, 3 * ctx.scale)
+    .fill(WOOD_OAK.top)
+    .stroke(PROP_OUTLINE);
+
+  drawQuad(
+    g,
+    isoPoint(-0.02, -0.22, 23.2, ctx),
+    isoPoint(0.32, -0.22, 23.2, ctx),
+    isoPoint(0.32, 0.24, 23.2, ctx),
+    isoPoint(-0.02, 0.24, 23.2, ctx),
+    0xf8fafc,
+    true,
+  );
+  const stampMark = isoPoint(0.14, 0.04, 23.4, ctx);
+  g.circle(stampMark.x, stampMark.y, 2.4 * ctx.scale)
+    .fill(0x22c55e)
+    .stroke(PROP_OUTLINE);
+}
+
 const WOOD_MAHOGANY: IsoBoxColors = { top: 0x6e3529, east: 0x57281e, south: 0x421d16 };
-const LIBRARY_CHAIR_CUSHION: IsoBoxColors = { top: 0x9f1239, east: 0x881337, south: 0x6b0f2b };
 const TOWER_STONE: IsoBoxColors = { top: 0xb9c0cc, east: 0x98a0ae, south: 0x7e8796 };
 const TOWER_STONE_DARK: IsoBoxColors = { top: 0x8c94a3, east: 0x727a89, south: 0x5d6574 };
 const GYM_FRAME: IsoBoxColors = { top: 0x334155, east: 0x1e293b, south: 0x0f172a };
@@ -1547,6 +2338,42 @@ function drawBookshelf(g: Graphics, ctx: IsoContext): void {
   );
 }
 
+/** Draws the north-facing bookshelf back (paneled mahogany rear along +y, crown cap, stacked volumes). */
+function drawBookshelfNorth(g: Graphics, ctx: IsoContext): void {
+  drawIsoBox(g, { x0: -0.44, x1: 1.44, y0: -0.14, y1: 0.44, z0: 0, z1: 44 }, WOOD_MAHOGANY, ctx);
+  drawQuad(
+    g,
+    isoPoint(-0.36, 0.445, 40, ctx),
+    isoPoint(1.36, 0.445, 40, ctx),
+    isoPoint(1.36, 0.445, 4, ctx),
+    isoPoint(-0.36, 0.445, 4, ctx),
+    0x361610,
+    true,
+  );
+  for (const pz of [16, 28]) {
+    const a = isoPoint(-0.36, 0.448, pz, ctx);
+    const b = isoPoint(1.36, 0.448, pz, ctx);
+    g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke(PROP_OUTLINE);
+  }
+  const midTop = isoPoint(0.5, 0.448, 40, ctx);
+  const midBot = isoPoint(0.5, 0.448, 4, ctx);
+  g.moveTo(midTop.x, midTop.y).lineTo(midBot.x, midBot.y).stroke(PROP_OUTLINE);
+
+  drawIsoBox(g, { x0: -0.46, x1: 1.46, y0: -0.18, y1: 0.46, z0: 44, z1: 47 }, WOOD_WALNUT, ctx);
+  drawIsoBox(
+    g,
+    { x0: -0.24, x1: 0.28, y0: -0.04, y1: 0.34, z0: 47, z1: 50.5 },
+    { top: 0x1d4ed8, east: 0x1e40af, south: 0x1e3a8a },
+    ctx,
+  );
+  drawIsoBox(
+    g,
+    { x0: -0.18, x1: 0.22, y0: 0.0, y1: 0.3, z0: 50.5, z1: 53.5 },
+    { top: 0xb91c1c, east: 0x991b1b, south: 0x7f1d1d },
+    ctx,
+  );
+}
+
 function drawReadingTable(g: Graphics, ctx: IsoContext): void {
   drawGroundShadow(g, 0, 0, 21, 10, ctx, 0.2);
 
@@ -1603,22 +2430,34 @@ function drawReadingTable(g: Graphics, ctx: IsoContext): void {
   );
 }
 
-/** Draws a warm wooden library reading chair oriented according to its seat `facing`. */
-function drawLibraryChair(g: Graphics, facing: CardinalDirection, ctx: IsoContext): void {
-  drawGroundShadow(g, 0, 0, 12, 6, ctx, 0.2);
-  drawFourLegs(g, [-0.22, 0.14], [-0.22, 0.14], 0.08, [0, 12], WOOD_MAHOGANY, ctx);
+/** Draws a comfortable plush velvet wingback library reading armchair oriented according to `facing`. */
+function drawReadingChair(g: Graphics, facing: CardinalDirection, ctx: IsoContext): void {
+  drawGroundShadow(g, 0, 0, 16, 8, ctx, 0.24);
+  drawFourLegs(g, [-0.28, 0.2], [-0.28, 0.2], 0.08, [0, 7], WOOD_MAHOGANY, ctx);
+
+  // Plush deep base frame and rolled armrests perpendicular to `facing`.
+  const [backArm, frontArm] = sideArmBoxes(facing, 0.22, 0.34, 0.28, [7, 21]);
+  drawIsoBox(g, backArm, READING_CHAIR_VELVET, ctx);
   drawChairSeatAndBack(
     g,
     {
       facing,
-      seatColors: LIBRARY_CHAIR_CUSHION,
-      backColors: WOOD_MAHOGANY,
-      backThickness: 0.08,
-      backZ: [14, 29],
-      seatZ: [12, 15.5],
+      seatColors: READING_CHAIR_VELVET,
+      backColors: READING_CHAIR_VELVET,
+      backThickness: 0.14,
+      backZ: [11, 32],
+      seatZ: [7, 15],
     },
     ctx,
   );
+  // Warm cream throw pillow tucked into the plush armchair seat.
+  drawIsoBox(
+    g,
+    { x0: -0.14, x1: 0.14, y0: -0.14, y1: 0.14, z0: 15, z1: 19.5 },
+    { top: 0xfef3c7, east: 0xfde68a, south: 0xf5d07a },
+    ctx,
+  );
+  drawIsoBox(g, frontArm, READING_CHAIR_VELVET, ctx);
 }
 
 function drawClockDialOnFace(
@@ -1754,21 +2593,18 @@ function drawClockTower(g: Graphics, ctx: IsoContext): void {
     .stroke(PROP_OUTLINE);
 }
 
-function drawWeightRack(g: Graphics, ctx: IsoContext): void {
-  drawGroundShadow(g, 0.5, 0, 38, 15, ctx, 0.22);
-
-  // Twin steel upright squat/rack posts along the 2x1 north-wall footprint.
-  drawIsoBox(g, { x0: -0.38, x1: -0.2, y0: -0.34, y1: 0.18, z0: 0, z1: 38 }, GYM_FRAME, ctx);
-  drawIsoBox(g, { x0: 1.2, x1: 1.38, y0: -0.34, y1: 0.18, z0: 0, z1: 38 }, GYM_FRAME, ctx);
-
-  // Crossbar + teal gym accent header.
-  drawIsoBox(g, { x0: -0.38, x1: 1.38, y0: -0.34, y1: -0.18, z0: 34, z1: 38 }, GYM_PAD_TEAL, ctx);
-
-  // Lower dumbbell storage shelf + row of 4 chrome/iron dumbbells.
-  drawIsoBox(g, { x0: -0.22, x1: 1.22, y0: -0.24, y1: 0.16, z0: 8, z1: 11.5 }, METAL_DARK, ctx);
+function drawWeightRackWeights(
+  g: Graphics,
+  shelfY0: number,
+  shelfY1: number,
+  dumbbellV: number,
+  barV: number,
+  ctx: IsoContext,
+): void {
+  drawIsoBox(g, { x0: -0.22, x1: 1.22, y0: shelfY0, y1: shelfY1, z0: 8, z1: 11.5 }, METAL_DARK, ctx);
   for (const dx of [-0.06, 0.3, 0.66, 1.02]) {
-    const leftBell = isoPoint(dx - 0.08, 0.02, 14, ctx);
-    const rightBell = isoPoint(dx + 0.08, 0.02, 14, ctx);
+    const leftBell = isoPoint(dx - 0.08, dumbbellV, 14, ctx);
+    const rightBell = isoPoint(dx + 0.08, dumbbellV, 14, ctx);
     g.moveTo(leftBell.x, leftBell.y)
       .lineTo(rightBell.x, rightBell.y)
       .stroke({ color: 0xe2e8f0, width: Math.max(1.2, 2 * ctx.scale) })
@@ -1780,20 +2616,42 @@ function drawWeightRack(g: Graphics, ctx: IsoContext): void {
       .stroke(PROP_OUTLINE);
   }
 
-  // Loaded chrome barbell resting across the upper J-hooks with heavy bumper plates.
-  const barW = isoPoint(-0.42, 0.04, 27, ctx);
-  const barE = isoPoint(1.42, 0.04, 27, ctx);
+  const barW = isoPoint(-0.42, barV, 27, ctx);
+  const barE = isoPoint(1.42, barV, 27, ctx);
   g.moveTo(barW.x, barW.y)
     .lineTo(barE.x, barE.y)
     .stroke({ color: 0xe2e8f0, width: Math.max(1.6, 2.4 * ctx.scale) });
   for (const px of [-0.32, 1.32]) {
-    const platePt = isoPoint(px, 0.04, 27, ctx);
+    const platePt = isoPoint(px, barV, 27, ctx);
     g.ellipse(platePt.x, platePt.y, 3.6 * ctx.scale, 6.2 * ctx.scale)
       .fill(0xdc2626)
       .stroke(PROP_OUTLINE)
       .ellipse(platePt.x, platePt.y, 1.6 * ctx.scale, 2.8 * ctx.scale)
       .fill(0x1e293b);
   }
+}
+
+function drawWeightRack(g: Graphics, ctx: IsoContext): void {
+  drawGroundShadow(g, 0.5, 0, 38, 15, ctx, 0.22);
+
+  // Twin steel upright squat/rack posts along the 2x1 north-wall footprint.
+  drawIsoBox(g, { x0: -0.38, x1: -0.2, y0: -0.34, y1: 0.18, z0: 0, z1: 38 }, GYM_FRAME, ctx);
+  drawIsoBox(g, { x0: 1.2, x1: 1.38, y0: -0.34, y1: 0.18, z0: 0, z1: 38 }, GYM_FRAME, ctx);
+
+  // Crossbar + teal gym accent header.
+  drawIsoBox(g, { x0: -0.38, x1: 1.38, y0: -0.34, y1: -0.18, z0: 34, z1: 38 }, GYM_PAD_TEAL, ctx);
+
+  // Lower dumbbell storage shelf + loaded chrome barbell across the upper J-hooks.
+  drawWeightRackWeights(g, -0.24, 0.16, 0.02, 0.04, ctx);
+}
+
+/** Draws the north-facing weight rack (barbell & dumbbells on -y behind uprights, teal crossbar in front on +y). */
+function drawWeightRackNorth(g: Graphics, ctx: IsoContext): void {
+  drawGroundShadow(g, 0.5, 0, 38, 15, ctx, 0.22);
+  drawWeightRackWeights(g, -0.16, 0.24, -0.02, -0.04, ctx);
+  drawIsoBox(g, { x0: -0.38, x1: -0.2, y0: -0.18, y1: 0.34, z0: 0, z1: 38 }, GYM_FRAME, ctx);
+  drawIsoBox(g, { x0: 1.2, x1: 1.38, y0: -0.18, y1: 0.34, z0: 0, z1: 38 }, GYM_FRAME, ctx);
+  drawIsoBox(g, { x0: -0.38, x1: 1.38, y0: 0.18, y1: 0.34, z0: 34, z1: 38 }, GYM_PAD_TEAL, ctx);
 }
 
 function drawTreadmill(g: Graphics, ctx: IsoContext): void {
@@ -1834,6 +2692,56 @@ function drawTreadmill(g: Graphics, ctx: IsoContext): void {
   );
 }
 
+/** Draws the east-facing treadmill (stanchions & emerald display on -x facing +x toward runner/camera). */
+function drawTreadmillEast(g: Graphics, ctx: IsoContext): void {
+  drawGroundShadow(g, 0, 0, 20, 10, ctx, 0.22);
+  drawIsoBox(g, { x0: -0.38, x1: 0.4, y0: -0.28, y1: 0.28, z0: 0, z1: 5.5 }, GYM_FRAME, ctx);
+  drawQuad(
+    g,
+    isoPoint(-0.24, -0.2, 5.7, ctx),
+    isoPoint(0.34, -0.2, 5.7, ctx),
+    isoPoint(0.34, 0.2, 5.7, ctx),
+    isoPoint(-0.24, 0.2, 5.7, ctx),
+    0x1e293b,
+    true,
+  );
+  for (const bx of [-0.04, 0.2]) {
+    const s0 = isoPoint(bx, -0.18, 5.8, ctx);
+    const s1 = isoPoint(bx, 0.18, 5.8, ctx);
+    g.moveTo(s0.x, s0.y)
+      .lineTo(s1.x, s1.y)
+      .stroke({ color: 0x475569, width: 1 });
+  }
+  drawIsoBox(g, { x0: -0.34, x1: -0.22, y0: -0.26, y1: -0.16, z0: 5.5, z1: 28 }, METAL_DARK, ctx);
+  drawIsoBox(g, { x0: -0.34, x1: -0.22, y0: 0.16, y1: 0.26, z0: 5.5, z1: 28 }, METAL_DARK, ctx);
+  drawIsoBox(g, { x0: -0.36, x1: -0.14, y0: -0.28, y1: 0.28, z0: 27, z1: 33 }, GYM_FRAME, ctx);
+  drawIsoBox(
+    g,
+    { x0: -0.16, x1: -0.1, y0: -0.22, y1: 0.22, z0: 28, z1: 32.5 },
+    { top: 0x6ee7b7, east: 0x34d399, south: 0x10b981 },
+    ctx,
+  );
+}
+
+function drawWeightBenchBarbell(g: Graphics, x0: number, x1: number, ctx: IsoContext): void {
+  drawIsoBox(g, { x0, x1, y0: -0.28, y1: -0.18, z0: 11, z1: 27 }, METAL_DARK, ctx);
+  drawIsoBox(g, { x0, x1, y0: 0.18, y1: 0.28, z0: 11, z1: 27 }, METAL_DARK, ctx);
+  const barX = (x0 + x1) / 2;
+  const barN = isoPoint(barX, -0.38, 26, ctx);
+  const barS = isoPoint(barX, 0.38, 26, ctx);
+  g.moveTo(barN.x, barN.y)
+    .lineTo(barS.x, barS.y)
+    .stroke({ color: 0xe2e8f0, width: Math.max(1.5, 2.2 * ctx.scale) });
+  for (const py of [-0.34, 0.34]) {
+    const plate = isoPoint(barX, py, 26, ctx);
+    g.ellipse(plate.x, plate.y, 4.4 * ctx.scale, 5.2 * ctx.scale)
+      .fill(0x1e293b)
+      .stroke(PROP_OUTLINE)
+      .circle(plate.x, plate.y, 1.5 * ctx.scale)
+      .fill(0x94a3b8);
+  }
+}
+
 function drawWeightBench(g: Graphics, ctx: IsoContext): void {
   drawGroundShadow(g, 0, 0, 19, 9, ctx, 0.22);
 
@@ -1849,22 +2757,15 @@ function drawWeightBench(g: Graphics, ctx: IsoContext): void {
   );
 
   // Upright barbell rack posts at the +x end holding a loaded barbell.
-  drawIsoBox(g, { x0: 0.22, x1: 0.34, y0: -0.28, y1: -0.18, z0: 11, z1: 27 }, METAL_DARK, ctx);
-  drawIsoBox(g, { x0: 0.22, x1: 0.34, y0: 0.18, y1: 0.28, z0: 11, z1: 27 }, METAL_DARK, ctx);
+  drawWeightBenchBarbell(g, 0.22, 0.34, ctx);
+}
 
-  const barN = isoPoint(0.28, -0.38, 26, ctx);
-  const barS = isoPoint(0.28, 0.38, 26, ctx);
-  g.moveTo(barN.x, barN.y)
-    .lineTo(barS.x, barS.y)
-    .stroke({ color: 0xe2e8f0, width: Math.max(1.5, 2.2 * ctx.scale) });
-  for (const py of [-0.34, 0.34]) {
-    const plate = isoPoint(0.28, py, 26, ctx);
-    g.ellipse(plate.x, plate.y, 4.4 * ctx.scale, 5.2 * ctx.scale)
-      .fill(0x1e293b)
-      .stroke(PROP_OUTLINE)
-      .circle(plate.x, plate.y, 1.5 * ctx.scale)
-      .fill(0x94a3b8);
-  }
+/** Draws the east-facing weight bench (barbell rack uprights on -x end, teal cushion extending toward +x). */
+function drawWeightBenchEast(g: Graphics, ctx: IsoContext): void {
+  drawGroundShadow(g, 0, 0, 19, 9, ctx, 0.22);
+  drawFourLegs(g, [-0.28, 0.26], [-0.18, 0.1], 0.08, [0, 11], GYM_FRAME, ctx);
+  drawWeightBenchBarbell(g, -0.34, -0.22, ctx);
+  drawIsoBox(g, { x0: -0.3, x1: 0.38, y0: -0.22, y1: 0.22, z0: 11, z1: 15.5 }, GYM_PAD_TEAL, ctx);
 }
 
 /** Elevation (at unit world scale) of the Post Office sorting-counter tabletop where resting parcels sit. */
@@ -1993,14 +2894,17 @@ function drawPackagePile(g: Graphics, ctx: IsoContext, level: PackagePileLevel):
   );
 }
 
-/** Clears and redraws the Post Office package pile prop at the given fill level (`0 | 1 | 2 | 3`). */
+/** Clears and redraws the Post Office package pile prop at the given fill level (`0 | 1 | 2 | 3`) and facing. */
 export function drawPackagePileProp(
   graphics: Graphics,
   projection: GridProjection,
   level: PackagePileLevel,
+  facing: CardinalDirection = "south",
 ): void {
   graphics.clear();
-  drawPackagePile(graphics, makeIsoContext(projection), level);
+  drawMirroredProp(graphics, "package-pile", facing, projection, (g, c) =>
+    drawPackagePile(g, c, level),
+  );
 }
 
 /**
@@ -2564,6 +3468,110 @@ export interface FurnitureDrawOptions {
   readonly usageVaultState?: UsageVaultDisplayState;
 }
 
+type MirroredBaseAxis = "south" | "east" | "west";
+
+type PropFacingCoverageEntry =
+  | { readonly mode: "per-facing" }
+  | {
+      readonly mode: "mirrored";
+      readonly variant: "front-and-back";
+      readonly baseFacing: MirroredBaseAxis;
+    }
+  | { readonly mode: "mirrored"; readonly variant: "flip-only" }
+  | { readonly mode: "symmetric" };
+
+/**
+ * Facing-draw coverage table for every `ITEM_CATALOG` kind:
+ * - `"per-facing"`: dedicated 4-facing drawer (`chair`, `waiting-chair`, `reading-chair`, `bench-seat`).
+ * - `"mirrored"`: 2:1 iso horizontal mirror swaps map axes (S↔E, N↔W), paired with either a dedicated
+ *   procedural back/opposite view (`"front-and-back"`) or horizontal flip only (`"flip-only"`).
+ * - `"symmetric"`: rotation-invariant props (`tree`, `lamp-post`, `plant`, `fountain`, `flower-bed`,
+ *   `clock-tower`).
+ */
+export const PROP_FACING_COVERAGE: Readonly<Record<FurnitureKind, PropFacingCoverageEntry>> = {
+  "bench-seat": { mode: "per-facing" },
+  chair: { mode: "per-facing" },
+  "reading-chair": { mode: "per-facing" },
+  "waiting-chair": { mode: "per-facing" },
+
+  "clock-tower": { mode: "symmetric" },
+  "flower-bed": { mode: "symmetric" },
+  fountain: { mode: "symmetric" },
+  "lamp-post": { mode: "symmetric" },
+  plant: { mode: "symmetric" },
+  tree: { mode: "symmetric" },
+
+  bed: { mode: "mirrored", variant: "front-and-back", baseFacing: "south" },
+  bookshelf: { mode: "mirrored", variant: "front-and-back", baseFacing: "south" },
+  "cafe-counter": { mode: "mirrored", variant: "front-and-back", baseFacing: "south" },
+  counter: { mode: "mirrored", variant: "front-and-back", baseFacing: "east" },
+  desk: { mode: "mirrored", variant: "front-and-back", baseFacing: "west" },
+  "food-counter": { mode: "mirrored", variant: "front-and-back", baseFacing: "south" },
+  fridge: { mode: "mirrored", variant: "front-and-back", baseFacing: "east" },
+  "mail-cubbies": { mode: "mirrored", variant: "front-and-back", baseFacing: "south" },
+  nightstand: { mode: "mirrored", variant: "front-and-back", baseFacing: "south" },
+  "snack-counter": { mode: "mirrored", variant: "front-and-back", baseFacing: "south" },
+  sofa: { mode: "mirrored", variant: "front-and-back", baseFacing: "south" },
+  "sorting-counter": { mode: "mirrored", variant: "front-and-back", baseFacing: "west" },
+  "stamp-desk": { mode: "mirrored", variant: "front-and-back", baseFacing: "west" },
+  stove: { mode: "mirrored", variant: "front-and-back", baseFacing: "east" },
+  treadmill: { mode: "mirrored", variant: "front-and-back", baseFacing: "west" },
+  "waiting-sofa": { mode: "mirrored", variant: "front-and-back", baseFacing: "south" },
+  "water-cooler": { mode: "mirrored", variant: "front-and-back", baseFacing: "south" },
+  "weight-bench": { mode: "mirrored", variant: "front-and-back", baseFacing: "west" },
+  "weight-rack": { mode: "mirrored", variant: "front-and-back", baseFacing: "south" },
+  whiteboard: { mode: "mirrored", variant: "front-and-back", baseFacing: "south" },
+
+  "cafe-table": { mode: "mirrored", variant: "flip-only" },
+  "meeting-table": { mode: "mirrored", variant: "flip-only" },
+  "package-pile": { mode: "mirrored", variant: "flip-only" },
+  "reading-table": { mode: "mirrored", variant: "flip-only" },
+  "review-table": { mode: "mirrored", variant: "flip-only" },
+  "small-table": { mode: "mirrored", variant: "flip-only" },
+  "usage-vault": { mode: "mirrored", variant: "flip-only" },
+};
+
+function drawMirroredProp(
+  g: Graphics,
+  kind: FurnitureKind,
+  facing: CardinalDirection,
+  projection: GridProjection,
+  drawBase: (g: Graphics, ctx: IsoContext) => void,
+  drawOpposite?: (g: Graphics, ctx: IsoContext) => void,
+): void {
+  const entry = PROP_FACING_COVERAGE[kind];
+  if (entry.mode !== "mirrored") {
+    throw new Error(`Expected mirrored facing strategy for ${kind}`);
+  }
+  if (entry.variant === "flip-only") {
+    const mirrored = facing === "east" || facing === "west";
+    drawBase(g, makeIsoContext(projection, mirrored));
+    return;
+  }
+  if (drawOpposite === undefined) {
+    throw new Error(`Missing opposite-facing drawer for ${kind}`);
+  }
+  const { baseFacing } = entry;
+  const mirrored =
+    baseFacing === "south"
+      ? facing === "east" || facing === "west"
+      : baseFacing === "east"
+        ? facing === "south" || facing === "north"
+        : facing === "north" || facing === "south";
+  const useOpposite =
+    baseFacing === "south"
+      ? facing === "north" || facing === "west"
+      : baseFacing === "east"
+        ? facing === "west" || facing === "north"
+        : facing === "east" || facing === "south";
+  const ctx = makeIsoContext(projection, mirrored);
+  if (useOpposite) {
+    drawOpposite(g, ctx);
+  } else {
+    drawBase(g, ctx);
+  }
+}
+
 /** Draws a procedural isometric shape for any `FurnitureItem` in local coordinates around its origin tile. */
 export function drawFurnitureProp(
   graphics: Graphics,
@@ -2574,22 +3582,39 @@ export function drawFurnitureProp(
   const ctx = makeIsoContext(projection);
   switch (item.kind) {
     case "desk":
-      drawDesk(graphics, ctx);
+      drawMirroredProp(graphics, item.kind, item.facing, projection, drawDesk, drawDeskEast);
       return;
     case "meeting-table":
-      drawMeetingTable(graphics, ctx);
+      drawMirroredProp(graphics, item.kind, item.facing, projection, drawMeetingTable);
       return;
     case "whiteboard":
-      drawWhiteboard(graphics, ctx);
+      drawMirroredProp(
+        graphics,
+        item.kind,
+        item.facing,
+        projection,
+        drawWhiteboard,
+        drawWhiteboardNorth,
+      );
       return;
     case "plant":
       drawPlant(graphics, ctx);
       return;
     case "water-cooler":
-      drawWaterCooler(graphics, ctx);
+      drawMirroredProp(
+        graphics,
+        item.kind,
+        item.facing,
+        projection,
+        drawWaterCooler,
+        drawWaterCoolerNorth,
+      );
       return;
     case "fountain":
       drawFountain(graphics, ctx);
+      return;
+    case "bench-seat":
+      drawParkBench(graphics, item.facing, ctx);
       return;
     case "tree":
       drawTree(graphics, item, ctx);
@@ -2601,70 +3626,187 @@ export function drawFurnitureProp(
       drawFlowerBed(graphics, ctx);
       return;
     case "fridge":
-      drawFridge(graphics, ctx);
+      drawMirroredProp(graphics, item.kind, item.facing, projection, drawFridge, drawFridgeWest);
       return;
     case "stove":
-      drawStove(graphics, ctx);
+      drawMirroredProp(graphics, item.kind, item.facing, projection, drawStove, drawStoveWest);
       return;
     case "counter":
-      drawCounter(graphics, ctx);
+      drawMirroredProp(graphics, item.kind, item.facing, projection, drawCounter, drawCounterWest);
       return;
     case "bed":
-      drawBed(graphics, item, ctx);
+      drawMirroredProp(
+        graphics,
+        item.kind,
+        item.facing,
+        projection,
+        (g, c) => drawBed(g, item, c),
+        (g, c) => drawBedNorth(g, item, c),
+      );
       return;
     case "nightstand":
-      drawNightstand(graphics, ctx);
+      drawMirroredProp(
+        graphics,
+        item.kind,
+        item.facing,
+        projection,
+        drawNightstand,
+        drawNightstandNorth,
+      );
       return;
     case "sofa":
-      drawSofa(graphics, item, ctx);
+      drawMirroredProp(
+        graphics,
+        item.kind,
+        item.facing,
+        projection,
+        (g, c) => drawSofa(g, item, c),
+        (g, c) => drawSofaNorth(g, item, c),
+      );
       return;
     case "small-table":
-      drawSmallTable(graphics, ctx);
+      drawMirroredProp(graphics, item.kind, item.facing, projection, drawSmallTable);
       return;
     case "mail-cubbies":
-      drawMailCubbies(graphics, ctx);
+      drawMirroredProp(
+        graphics,
+        item.kind,
+        item.facing,
+        projection,
+        drawMailCubbies,
+        drawMailCubbiesNorth,
+      );
       return;
     case "sorting-counter":
-      drawSortingCounter(graphics, ctx);
+      drawMirroredProp(
+        graphics,
+        item.kind,
+        item.facing,
+        projection,
+        drawSortingCounter,
+        drawSortingCounterEast,
+      );
       return;
     case "package-pile":
-      drawPackagePile(graphics, ctx, options?.packagePileLevel ?? 3);
+      drawMirroredProp(graphics, item.kind, item.facing, projection, (g, c) =>
+        drawPackagePile(g, c, options?.packagePileLevel ?? 3),
+      );
       return;
     case "cafe-counter":
-      drawCafeCounter(graphics, ctx);
+      drawMirroredProp(
+        graphics,
+        item.kind,
+        item.facing,
+        projection,
+        drawCafeCounter,
+        drawCafeCounterNorth,
+      );
+      return;
+    case "snack-counter":
+      drawMirroredProp(
+        graphics,
+        item.kind,
+        item.facing,
+        projection,
+        drawSnackCounter,
+        drawSnackCounterNorth,
+      );
+      return;
+    case "food-counter":
+      drawMirroredProp(
+        graphics,
+        item.kind,
+        item.facing,
+        projection,
+        drawFoodCounter,
+        drawFoodCounterNorth,
+      );
       return;
     case "cafe-table":
-      drawCafeTable(graphics, ctx);
+      drawMirroredProp(graphics, item.kind, item.facing, projection, drawCafeTable);
       return;
     case "review-table":
-      drawReviewTable(graphics, ctx);
+      drawMirroredProp(graphics, item.kind, item.facing, projection, drawReviewTable);
       return;
     case "stamp-desk":
-      drawStampDesk(graphics, ctx);
+      drawMirroredProp(
+        graphics,
+        item.kind,
+        item.facing,
+        projection,
+        drawStampDesk,
+        drawStampDeskEast,
+      );
       return;
     case "bookshelf":
-      drawBookshelf(graphics, ctx);
+      drawMirroredProp(
+        graphics,
+        item.kind,
+        item.facing,
+        projection,
+        drawBookshelf,
+        drawBookshelfNorth,
+      );
       return;
     case "reading-table":
-      drawReadingTable(graphics, ctx);
+      drawMirroredProp(graphics, item.kind, item.facing, projection, drawReadingTable);
+      return;
+    case "reading-chair":
+      drawReadingChair(graphics, item.facing, ctx);
       return;
     case "clock-tower":
       drawClockTower(graphics, ctx);
       return;
     case "weight-rack":
-      drawWeightRack(graphics, ctx);
+      drawMirroredProp(
+        graphics,
+        item.kind,
+        item.facing,
+        projection,
+        drawWeightRack,
+        drawWeightRackNorth,
+      );
       return;
     case "treadmill":
-      drawTreadmill(graphics, ctx);
+      drawMirroredProp(
+        graphics,
+        item.kind,
+        item.facing,
+        projection,
+        drawTreadmill,
+        drawTreadmillEast,
+      );
       return;
     case "weight-bench":
-      drawWeightBench(graphics, ctx);
+      drawMirroredProp(
+        graphics,
+        item.kind,
+        item.facing,
+        projection,
+        drawWeightBench,
+        drawWeightBenchEast,
+      );
       return;
     case "chair":
       drawExecutiveChair(graphics, item.facing, ctx);
       return;
+    case "waiting-chair":
+      drawWaitingChair(graphics, item.facing, ctx);
+      return;
+    case "waiting-sofa":
+      drawMirroredProp(
+        graphics,
+        item.kind,
+        item.facing,
+        projection,
+        drawWaitingSofa,
+        drawWaitingSofaNorth,
+      );
+      return;
     case "usage-vault":
-      drawUsageVault(graphics, ctx, options?.usageVaultState ?? { kind: "unknown" });
+      drawMirroredProp(graphics, item.kind, item.facing, projection, (g, c) =>
+        drawUsageVault(g, c, options?.usageVaultState ?? { kind: "unknown" }),
+      );
       return;
     default: {
       const unreachable: never = item.kind;
@@ -2673,12 +3815,12 @@ export function drawFurnitureProp(
   }
 }
 
-/** Draws a chair under a desk/meeting/library/CEO chair seat or a bench under a park bench seat. */
+/** Draws a chair under a desk/meeting/waiting chair seat or a bench under a park bench seat. */
 export function drawSeatProp(
   graphics: Graphics,
   slot: Extract<
     TownSlot,
-    { readonly kind: "desk-seat" | "meeting-seat" | "bench-seat" | "library-seat" | "ceo-chair-seat" }
+    { readonly kind: "desk-seat" | "meeting-seat" | "bench-seat" | "ceo-chair-seat" }
   >,
   projection: GridProjection,
 ): void {
@@ -2688,11 +3830,8 @@ export function drawSeatProp(
     case "meeting-seat":
       drawOfficeChair(graphics, slot.facing, ctx);
       return;
-    case "library-seat":
-      drawLibraryChair(graphics, slot.facing, ctx);
-      return;
     case "ceo-chair-seat":
-      drawExecutiveChair(graphics, slot.facing, ctx);
+      drawWaitingChair(graphics, slot.facing, ctx);
       return;
     case "bench-seat":
       drawParkBench(graphics, slot.facing, ctx);

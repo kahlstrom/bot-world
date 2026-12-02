@@ -6,6 +6,7 @@ import {
   type ScreenPoint,
   type TileCoord,
 } from "./grid.ts";
+import type { CardinalDirection } from "./rooms.ts";
 
 /** Interactive 2D camera state applied on top of the fitted base projection. */
 export interface CameraState {
@@ -18,6 +19,21 @@ export interface CameraState {
 export interface ViewportSize {
   readonly width: number;
   readonly height: number;
+}
+
+/** Computes the map viewport above a bottom footer bar, clamped to at least 1x1 px. */
+export function computeMapViewport(
+  windowWidth: number,
+  windowHeight: number,
+  footerHeight: number,
+): ViewportSize {
+  const safeWidth = Number.isFinite(windowWidth) ? Math.max(1, windowWidth) : 1;
+  const safeHeight = Number.isFinite(windowHeight) ? Math.max(1, windowHeight) : 1;
+  const safeFooter = Number.isFinite(footerHeight) ? Math.max(0, footerHeight) : 0;
+  return {
+    width: safeWidth,
+    height: Math.max(1, safeHeight - safeFooter),
+  };
 }
 
 /** Axis-aligned map bounding box in base-projection world space. */
@@ -109,16 +125,23 @@ export function screenToTile(
   return projectionScreenToTile(point, applyCameraToProjection(baseProjection, camera));
 }
 
+/** Picked discrete tile together with its nearest cardinal edge under the pointer. */
+export interface PickedTileEdge {
+  readonly tile: TileCoord;
+  readonly edge: CardinalDirection;
+}
+
 /**
- * Picks the discrete integer tile containing `point` in screen space under `baseProjection` and `camera`.
+ * Picks the discrete integer tile and nearest cardinal edge (`north`, `south`, `east`, `west`)
+ * containing `point` in screen space under `baseProjection` and `camera`.
  * Returns `null` if `point` is non-finite or falls outside `bounds` (when provided).
  */
-export function pickTileAtScreen(
+export function pickTileEdgeAtScreen(
   point: ScreenPoint,
   baseProjection: GridProjection,
   camera: CameraState,
   bounds?: { readonly cols: number; readonly rows: number },
-): TileCoord | null {
+): PickedTileEdge | null {
   if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
     return null;
   }
@@ -131,7 +154,24 @@ export function pickTileAtScreen(
   if (bounds !== undefined && (x < 0 || x >= bounds.cols || y < 0 || y >= bounds.rows)) {
     return null;
   }
-  return { x, y };
+  const fx = fractional.x - x;
+  const fy = fractional.y - y;
+  const edge: CardinalDirection =
+    Math.abs(fy) >= Math.abs(fx) ? (fy < 0 ? "north" : "south") : fx < 0 ? "west" : "east";
+  return { tile: { x, y }, edge };
+}
+
+/**
+ * Picks the discrete integer tile containing `point` in screen space under `baseProjection` and `camera`.
+ * Returns `null` if `point` is non-finite or falls outside `bounds` (when provided).
+ */
+export function pickTileAtScreen(
+  point: ScreenPoint,
+  baseProjection: GridProjection,
+  camera: CameraState,
+  bounds?: { readonly cols: number; readonly rows: number },
+): TileCoord | null {
+  return pickTileEdgeAtScreen(point, baseProjection, camera, bounds)?.tile ?? null;
 }
 
 /** Computes the exact screen-aligned diamond bounding box of a `cols x rows` grid in base-projection world space. */

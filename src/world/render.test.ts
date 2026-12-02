@@ -66,6 +66,7 @@ import {
 } from "./grid.ts";
 import {
   buildZoneLabels,
+  estimateTextWidth,
   layoutMarkerLabels,
   markerRadius,
   rectsIntersect,
@@ -89,9 +90,15 @@ import {
   isTileInRect,
   rectTiles,
   roomRectsOfType,
+  townMapRegions,
   type TownMap,
 } from "./townMap.ts";
-import { DEFAULT_TOWN_SPEC, compileTownSpec } from "./townSpec.ts";
+import {
+  DEFAULT_FREEFORM_TOWN_SPEC,
+  DEFAULT_TOWN_SPEC,
+  compileTownSpec,
+  type FreeformTownSpec,
+} from "./townSpec.ts";
 import {
   DynamicWorldRenderer,
   WorldRenderer,
@@ -114,6 +121,7 @@ import {
   MARKER_STROKE_COLOR,
   OFF_MARKER_ALPHA,
   STATE_COLORS,
+  STATE_LABELS,
   STATE_VISUALS,
 } from "./theme.ts";
 
@@ -123,6 +131,16 @@ const TEST_PROJECTION: GridProjection = {
   originX: 400,
   originY: 120,
 };
+
+function fitMapProjection(
+  renderer: Pick<WorldRenderer, "getFooterHeight">,
+  cols: number,
+  rows: number,
+  windowWidth: number,
+  windowHeight: number,
+): GridProjection {
+  return fitGridProjection(cols, rows, windowWidth, windowHeight - renderer.getFooterHeight());
+}
 
 function makeWorldBot(
   overrides: Partial<WorldBot> & { readonly id: string; readonly name: string },
@@ -162,23 +180,47 @@ const COMPACT_FOUR_ZONE_LAYOUT: WorldLayout = (() => {
     { id: "lounge", kind: "lounge" as const, label: "Lounge", tiles: rectTiles({ x: 3, y: 6, width: 8, height: 3 }) },
     { id: "homes", kind: "homes" as const, label: "Homes", tiles: rectTiles({ x: 1, y: 10, width: 12, height: 3 }) },
   ];
+  const workTiles = zones.filter((z) => z.kind === "work").flatMap((z) => z.tiles);
+  const loungeTiles = zones.filter((z) => z.kind === "lounge").flatMap((z) => z.tiles);
+  const loungeSpots: readonly TileCoord[] = [
+    { x: 3, y: 6 },
+    { x: 5, y: 6 },
+    { x: 8, y: 6 },
+    { x: 10, y: 6 },
+    { x: 3, y: 8 },
+    { x: 5, y: 8 },
+    { x: 8, y: 8 },
+    { x: 10, y: 8 },
+  ];
+  const homeTiles = zones.filter((z) => z.kind === "homes").flatMap((z) => z.tiles);
   return {
     cols: 14,
     rows: 14,
     zones,
-    workTiles: zones.filter((z) => z.kind === "work").flatMap((z) => z.tiles),
-    loungeTiles: zones.filter((z) => z.kind === "lounge").flatMap((z) => z.tiles),
-    loungeSpots: [
-      { x: 3, y: 6 },
-      { x: 5, y: 6 },
-      { x: 8, y: 6 },
-      { x: 10, y: 6 },
-      { x: 3, y: 8 },
-      { x: 5, y: 8 },
-      { x: 8, y: 8 },
-      { x: 10, y: 8 },
+    workTiles,
+    loungeTiles,
+    loungeSpots,
+    homeTiles,
+    stations: [
+      ...workTiles.map((tile, i) => ({
+        id: `desk-${i + 1}`,
+        role: "work" as const,
+        tile,
+        itemId: `desk-${i + 1}`,
+      })),
+      ...loungeSpots.map((tile, i) => ({
+        id: `rest-${i + 1}`,
+        role: "rest" as const,
+        tile,
+        itemId: `rest-${i + 1}`,
+      })),
+      ...homeTiles.map((tile, i) => ({
+        id: `bed-${i + 1}`,
+        role: "sleep" as const,
+        tile,
+        itemId: `bed-${i + 1}`,
+      })),
     ],
-    homeTiles: zones.filter((z) => z.kind === "homes").flatMap((z) => z.tiles),
   };
 })();
 
@@ -1070,10 +1112,25 @@ describe("WorldRenderer incremental updates", () => {
         { x: 0, y: 4 },
         { x: 1, y: 4 },
       ],
-      assignedHomeByBotId: new Map<string, TileCoord>([
-        [secondId, { x: 0, y: 4 }],
-        [firstId, { x: 1, y: 4 }],
-      ]),
+      stations: [
+        { id: "desk-1", role: "work", tile: { x: 0, y: 0 }, itemId: "desk-1" },
+        { id: "desk-2", role: "work", tile: { x: 2, y: 0 }, itemId: "desk-2" },
+        { id: "rest-1", role: "rest", tile: { x: 0, y: 2 }, itemId: "rest-1" },
+        {
+          id: "bed-1",
+          role: "sleep",
+          tile: { x: 0, y: 4 },
+          itemId: "bed-1",
+          assignedBotId: secondId,
+        },
+        {
+          id: "bed-2",
+          role: "sleep",
+          tile: { x: 1, y: 4 },
+          itemId: "bed-2",
+          assignedBotId: firstId,
+        },
+      ],
     };
 
     const stage = new Container();
@@ -1149,7 +1206,7 @@ describe("WorldRenderer incremental updates", () => {
       expect({ x: newcomerDot.position.x, y: newcomerDot.position.y }).not.toEqual(secondPos1);
       const loungeScreen = tileToScreen(
         { x: 0, y: 2 },
-        fitGridProjection(compactLayout.cols, compactLayout.rows, 960, 640),
+        fitMapProjection(renderer, compactLayout.cols, compactLayout.rows, 960, 640),
       );
       expect(newcomerDot.position.x).toBeCloseTo(loungeScreen.x, 5);
       expect(newcomerDot.position.y).toBeCloseTo(loungeScreen.y, 5);
@@ -1241,10 +1298,11 @@ describe("WorldRenderer walking motion", () => {
   it("moves dots, name/peers labels, and collaboration lines together on state change and lands on placed tiles", () => {
     const stage = new Container();
     const { ticker, advance } = createManualTicker();
-    const renderer = new WorldRenderer(stage, DEFAULT_WORLD_LAYOUT, ticker);
-    const projection = fitGridProjection(
-      DEFAULT_WORLD_LAYOUT.cols,
-      DEFAULT_WORLD_LAYOUT.rows,
+    const renderer = new WorldRenderer(stage, FULL_CATALOG_WORLD_LAYOUT, ticker);
+    const projection = fitMapProjection(
+      renderer,
+      FULL_CATALOG_WORLD_LAYOUT.cols,
+      FULL_CATALOG_WORLD_LAYOUT.rows,
       960,
       640,
     );
@@ -1263,7 +1321,7 @@ describe("WorldRenderer walking motion", () => {
       );
       renderer.render(snapshot1, baseTime);
 
-      const view1 = buildWorldViewModel(snapshot1, DEFAULT_WORLD_LAYOUT, projection, baseTime);
+      const view1 = buildWorldViewModel(snapshot1, FULL_CATALOG_WORLD_LAYOUT, projection, baseTime);
       const startA = view1.markers.find((m) => m.id === "bot-a")?.screen;
       const startB = view1.markers.find((m) => m.id === "bot-b")?.screen;
       if (startA === undefined || startB === undefined) {
@@ -1277,15 +1335,17 @@ describe("WorldRenderer walking motion", () => {
       const nameLabelB = findTextChild(labelLayer, "Beta");
       const startLabelAPos = { x: nameLabelA.position.x, y: nameLabelA.position.y };
 
-      // Poll 2: Alpha and Beta both switch to collaborating in Work.
+      // Poll 2: Alpha and Beta both switch to collaborating at the meeting table.
       const snapshot2 = makeSnapshot(makeCollaboratingPair(), baseTime + 5_000);
       renderer.render(snapshot2, baseTime + 5_000);
 
       const view2 = buildWorldViewModel(
         snapshot2,
-        DEFAULT_WORLD_LAYOUT,
+        FULL_CATALOG_WORLD_LAYOUT,
         projection,
         baseTime + 5_000,
+        undefined,
+        { currentTiles: new Map(view1.markers.map((m) => [m.id, m.tile])) },
       );
       const targetA = view2.markers.find((m) => m.id === "bot-a");
       const targetB = view2.markers.find((m) => m.id === "bot-b");
@@ -1353,7 +1413,7 @@ describe("WorldRenderer walking motion", () => {
         targetMarkerInputs,
         view2.zoneLabels,
         projection,
-        DEFAULT_WORLD_LAYOUT,
+        FULL_CATALOG_WORLD_LAYOUT,
       );
       const targetLabelA = targetLabels.get("bot-a");
       if (targetLabelA === undefined) {
@@ -1389,7 +1449,8 @@ describe("WorldRenderer walking motion", () => {
     const stage = new Container();
     const { ticker, advance } = createManualTicker();
     const renderer = new WorldRenderer(stage, assignedLayout, ticker);
-    const projection = fitGridProjection(
+    const projection = fitMapProjection(
+      renderer,
       assignedLayout.cols,
       assignedLayout.rows,
       960,
@@ -1631,7 +1692,8 @@ describe("WorldRenderer walking motion", () => {
       expect(layoutSpy).toHaveBeenCalledTimes(2);
 
       // Poll 3: Alpha starts walking from lounge to home (walk starts on poll -> once).
-      const projection = fitGridProjection(
+      const projection = fitMapProjection(
+        renderer,
         assignedLayout.cols,
         assignedLayout.rows,
         960,
@@ -1712,7 +1774,8 @@ describe("WorldRenderer walking motion", () => {
       undefined,
       harness.cache,
     );
-    const projection = fitGridProjection(
+    const projection = fitMapProjection(
+      renderer,
       DEFAULT_WORLD_LAYOUT.cols,
       DEFAULT_WORLD_LAYOUT.rows,
       960,
@@ -1830,7 +1893,8 @@ describe("WorldRenderer walking motion", () => {
     const stage = new Container();
     const { ticker, advance } = createManualTicker();
     const renderer = new WorldRenderer(stage, DEFAULT_WORLD_LAYOUT, ticker);
-    const projection = fitGridProjection(
+    const projection = fitMapProjection(
+      renderer,
       DEFAULT_WORLD_LAYOUT.cols,
       DEFAULT_WORLD_LAYOUT.rows,
       960,
@@ -1993,7 +2057,8 @@ describe("WorldRenderer walking motion", () => {
     const renderer = new WorldRenderer(stage, FULL_CATALOG_WORLD_LAYOUT, ticker);
     const width = 960;
     const height = 640;
-    const projection = fitGridProjection(
+    const projection = fitMapProjection(
+      renderer,
       FULL_CATALOG_WORLD_LAYOUT.cols,
       FULL_CATALOG_WORLD_LAYOUT.rows,
       width,
@@ -2060,6 +2125,8 @@ describe("WorldRenderer walking motion", () => {
         FULL_CATALOG_WORLD_LAYOUT,
         projection,
         baseTime + 45_000,
+        undefined,
+        { currentTiles: new Map(initialView.markers.map((m) => [m.id, m.tile])) },
       );
       const cafeSlotMarker = visitView.markers.find((m) => m.id === idleBenchBot.id);
       const reviewSlotMarker = visitView.markers.find((m) => m.id === workingBot.id);
@@ -2087,9 +2154,26 @@ describe("WorldRenderer walking motion", () => {
       expect(workNode.position.x).toBeCloseTo(reviewSlotMarker.screen.x, 4);
       expect(workNode.position.y).toBeCloseTo(reviewSlotMarker.screen.y, 4);
 
-      // When activity returns to null, both walk back along routes to their original bench and desk.
+      // When activity returns to null, both walk back along routes to park rest and office desk stations.
+      const snapReturning = makeSnapshot([idleBenchBot, workingBot], baseTime + 100_000);
+      const returnView = buildWorldViewModel(
+        snapReturning,
+        FULL_CATALOG_WORLD_LAYOUT,
+        projection,
+        baseTime + 100_000,
+        undefined,
+        { currentTiles: new Map(visitView.markers.map((m) => [m.id, m.tile])) },
+      );
+      const returnBenchMarker = returnView.markers.find((m) => m.id === idleBenchBot.id);
+      const returnDeskMarker = returnView.markers.find((m) => m.id === workingBot.id);
+      if (returnBenchMarker === undefined || returnDeskMarker === undefined) {
+        throw new Error("Expected returning markers");
+      }
+      expect(FULL_CATALOG_WORLD_LAYOUT.loungeSpots).toContainEqual(returnBenchMarker.tile);
+      expect(FULL_CATALOG_WORLD_LAYOUT.deskSeats).toContainEqual(returnDeskMarker.tile);
+
       routeSpy.mockClear();
-      renderer.render(makeSnapshot([idleBenchBot, workingBot], baseTime + 100_000), baseTime + 100_000);
+      renderer.render(snapReturning, baseTime + 100_000);
       expect(routeSpy).toHaveBeenCalled();
 
       // Mid-walk check: bots are in transit rather than teleporting instantaneously.
@@ -2098,15 +2182,18 @@ describe("WorldRenderer walking motion", () => {
         Math.hypot(cafeNode.position.x - cafeSlotMarker.screen.x, cafeNode.position.y - cafeSlotMarker.screen.y),
       ).toBeGreaterThan(5);
       expect(
-        Math.hypot(cafeNode.position.x - benchMarker.screen.x, cafeNode.position.y - benchMarker.screen.y),
+        Math.hypot(
+          cafeNode.position.x - returnBenchMarker.screen.x,
+          cafeNode.position.y - returnBenchMarker.screen.y,
+        ),
       ).toBeGreaterThan(5);
 
-      // After completing the return walk, both settle back on their original state tiles.
+      // After completing the return walk, both settle on their chosen rest and work stations.
       advance(7_000);
-      expect(cafeNode.position.x).toBeCloseTo(benchMarker.screen.x, 4);
-      expect(cafeNode.position.y).toBeCloseTo(benchMarker.screen.y, 4);
-      expect(workNode.position.x).toBeCloseTo(deskMarker.screen.x, 4);
-      expect(workNode.position.y).toBeCloseTo(deskMarker.screen.y, 4);
+      expect(cafeNode.position.x).toBeCloseTo(returnBenchMarker.screen.x, 4);
+      expect(cafeNode.position.y).toBeCloseTo(returnBenchMarker.screen.y, 4);
+      expect(workNode.position.x).toBeCloseTo(returnDeskMarker.screen.x, 4);
+      expect(workNode.position.y).toBeCloseTo(returnDeskMarker.screen.y, 4);
     } finally {
       renderer.destroy();
       ticker.destroy();
@@ -2145,7 +2232,6 @@ describe("WorldRenderer walking motion", () => {
         reviewWingRect: { x: 0, y: 0, width: 0, height: 0 },
         doorwayTiles: [],
       },
-      homePlots: [],
       buildings: [
         {
           id: "sealed-home",
@@ -2174,26 +2260,13 @@ describe("WorldRenderer walking motion", () => {
           tile: walledBedsideTile,
           facing: "east",
           houseId: "sealed-home",
+          assignedBotId: "bot-a",
         },
       ],
       walkableTileKeys,
     };
 
-    const walledLayout: WorldLayout = {
-      cols,
-      rows,
-      zones: [
-        { id: "office", kind: "work", label: "Office", tiles: [startDeskTile] },
-        { id: "park", kind: "lounge", label: "Park", tiles: [reachableBenchTile] },
-        { id: "sealed-home", kind: "homes", label: "Home 1", tiles: [walledBedsideTile] },
-      ],
-      workTiles: [startDeskTile],
-      loungeTiles: [reachableBenchTile],
-      loungeSpots: [reachableBenchTile],
-      homeTiles: [walledBedsideTile],
-      assignedHomeByBotId: new Map<string, TileCoord>([["bot-a", walledBedsideTile]]),
-      townMap: walledMap,
-    };
+    const walledLayout = createWorldLayoutFromTownMap(walledMap);
 
     // Confirm real BFS finds no route across the full-height west wall.
     expect(findTileRoute(walledMap, startDeskTile, walledBedsideTile)).toBeNull();
@@ -2201,7 +2274,7 @@ describe("WorldRenderer walking motion", () => {
     const stage = new Container();
     const { ticker, advance } = createManualTicker();
     const renderer = new WorldRenderer(stage, walledLayout, ticker);
-    const projection = fitGridProjection(cols, rows, 960, 640);
+    const projection = fitMapProjection(renderer, cols, rows, 960, 640);
 
     try {
       const { sceneLayer } = getWorldLayers(stage);
@@ -2264,7 +2337,8 @@ describe("WorldRenderer walking motion", () => {
     const stage2 = new Container();
     const manual2 = createManualTicker();
     const renderer2 = new WorldRenderer(stage2, DEFAULT_WORLD_LAYOUT, manual2.ticker);
-    const defaultProjection = fitGridProjection(
+    const defaultProjection = fitMapProjection(
+      renderer2,
       DEFAULT_WORLD_LAYOUT.cols,
       DEFAULT_WORLD_LAYOUT.rows,
       960,
@@ -2284,10 +2358,19 @@ describe("WorldRenderer walking motion", () => {
       );
       const startMarker = buildWorldViewModel(workingSnap, DEFAULT_WORLD_LAYOUT, defaultProjection)
         .markers[0];
-      const benchMarker = buildWorldViewModel(idleSnap, DEFAULT_WORLD_LAYOUT, defaultProjection)
-        .markers[0];
-      if (startMarker === undefined || benchMarker === undefined) {
-        throw new Error("Expected working and idle markers");
+      if (startMarker === undefined) {
+        throw new Error("Expected working marker");
+      }
+      const benchMarker = buildWorldViewModel(
+        idleSnap,
+        DEFAULT_WORLD_LAYOUT,
+        defaultProjection,
+        baseTime + 5_000,
+        undefined,
+        { currentTiles: new Map([[startMarker.id, startMarker.tile]]) },
+      ).markers[0];
+      if (benchMarker === undefined) {
+        throw new Error("Expected idle marker");
       }
 
       renderer2.render(workingSnap, baseTime);
@@ -2429,10 +2512,11 @@ function inspectLegendRow(row: unknown): {
 describe("WorldRenderer non-color state cues", () => {
   it("renders a distinct shape cue for every state on the map and matches each cue in the legend", () => {
     const stage = new Container();
-    const renderer = new WorldRenderer(stage, DEFAULT_WORLD_LAYOUT);
-    const projection = fitGridProjection(
-      DEFAULT_WORLD_LAYOUT.cols,
-      DEFAULT_WORLD_LAYOUT.rows,
+    const renderer = new WorldRenderer(stage, FULL_CATALOG_WORLD_LAYOUT);
+    const projection = fitMapProjection(
+      renderer,
+      FULL_CATALOG_WORLD_LAYOUT.cols,
+      FULL_CATALOG_WORLD_LAYOUT.rows,
       960,
       640,
     );
@@ -2457,7 +2541,7 @@ describe("WorldRenderer non-color state cues", () => {
       );
 
       renderer.render(snapshot, baseTime);
-      const view = buildWorldViewModel(snapshot, DEFAULT_WORLD_LAYOUT, projection, baseTime);
+      const view = buildWorldViewModel(snapshot, FULL_CATALOG_WORLD_LAYOUT, projection, baseTime);
       const modelById = new Map(view.markers.map((m) => [m.id, m]));
 
       const workingModel = modelById.get("bot-work");
@@ -2622,7 +2706,8 @@ describe("WorldRenderer non-color state cues", () => {
   it("dims every marker and collaboration link on feed-stale with banner, and restores them when cleared", () => {
     const stage = new Container();
     const renderer = new WorldRenderer(stage, DEFAULT_WORLD_LAYOUT);
-    const projection = fitGridProjection(
+    const projection = fitMapProjection(
+      renderer,
       DEFAULT_WORLD_LAYOUT.cols,
       DEFAULT_WORLD_LAYOUT.rows,
       960,
@@ -2735,7 +2820,8 @@ describe("WorldRenderer non-color state cues", () => {
       expect(linkLayer.context.instructions).toHaveLength(0);
 
       // Identify bot-a's marker node by its position before state transitions.
-      const projection = fitGridProjection(
+      const projection = fitMapProjection(
+        renderer,
         DEFAULT_WORLD_LAYOUT.cols,
         DEFAULT_WORLD_LAYOUT.rows,
         960,
@@ -2840,7 +2926,8 @@ describe("WorldRenderer procedural avatars", () => {
     const synthElfId = "bot-elf-synth";
     const stage = new Container();
     const renderer = new WorldRenderer(stage, DEFAULT_WORLD_LAYOUT);
-    const projection = fitGridProjection(
+    const projection = fitMapProjection(
+      renderer,
       DEFAULT_WORLD_LAYOUT.cols,
       DEFAULT_WORLD_LAYOUT.rows,
       960,
@@ -2972,7 +3059,8 @@ describe("WorldRenderer procedural avatars", () => {
   it("scales body by height and build, shapes hair by sex, and redraws appearance changes in place", () => {
     const stage = new Container();
     const renderer = new WorldRenderer(stage, DEFAULT_WORLD_LAYOUT);
-    const projection = fitGridProjection(
+    const projection = fitMapProjection(
+      renderer,
       DEFAULT_WORLD_LAYOUT.cols,
       DEFAULT_WORLD_LAYOUT.rows,
       960,
@@ -3092,7 +3180,8 @@ describe("WorldRenderer procedural avatars", () => {
     const privateBotId = "bot-private";
     const stage = new Container();
     const renderer = new WorldRenderer(stage, DEFAULT_WORLD_LAYOUT);
-    const projection = fitGridProjection(
+    const projection = fitMapProjection(
+      renderer,
       DEFAULT_WORLD_LAYOUT.cols,
       DEFAULT_WORLD_LAYOUT.rows,
       960,
@@ -3155,7 +3244,8 @@ describe("WorldRenderer procedural avatars", () => {
     const renderer = new WorldRenderer(stage, DEFAULT_WORLD_LAYOUT, undefined, (bot) => {
       selections.push(bot);
     });
-    const projection = fitGridProjection(
+    const projection = fitMapProjection(
+      renderer,
       DEFAULT_WORLD_LAYOUT.cols,
       DEFAULT_WORLD_LAYOUT.rows,
       960,
@@ -3402,7 +3492,19 @@ describe("WorldRenderer procedural avatars", () => {
       );
 
       renderer.render(snapshot, baseTime);
-      const view = buildWorldViewModel(snapshot, COMPACT_FOUR_ZONE_LAYOUT, projection, baseTime);
+      const renderedProjection = fitMapProjection(
+        renderer,
+        COMPACT_FOUR_ZONE_LAYOUT.cols,
+        COMPACT_FOUR_ZONE_LAYOUT.rows,
+        viewportWidth,
+        viewportHeight,
+      );
+      const view = buildWorldViewModel(
+        snapshot,
+        COMPACT_FOUR_ZONE_LAYOUT,
+        renderedProjection,
+        baseTime,
+      );
       const byId = new Map(view.markers.map((m) => [m.id, m]));
       const elfScreen = byId.get(synthElfId)?.screen;
       const dwarfScreen = byId.get("bot-dwarf-wait")?.screen;
@@ -3668,7 +3770,8 @@ describe("WorldRenderer pixel-art sprites", () => {
       undefined,
       harness.cache,
     );
-    const projection = fitGridProjection(
+    const projection = fitMapProjection(
+      renderer,
       DEFAULT_WORLD_LAYOUT.cols,
       DEFAULT_WORLD_LAYOUT.rows,
       960,
@@ -3832,7 +3935,8 @@ describe("WorldRenderer pixel-art sprites", () => {
       undefined,
       harness.cache,
     );
-    const projection = fitGridProjection(
+    const projection = fitMapProjection(
+      renderer,
       DEFAULT_WORLD_LAYOUT.cols,
       DEFAULT_WORLD_LAYOUT.rows,
       960,
@@ -3980,7 +4084,8 @@ describe("WorldRenderer pixel-art sprites", () => {
     try {
       const { sceneLayer } = getWorldLayers(stage);
       const baseTime = 1_700_000_000_000;
-      const projection960 = fitGridProjection(
+      const projection960 = fitMapProjection(
+        renderer,
         DEFAULT_WORLD_LAYOUT.cols,
         DEFAULT_WORLD_LAYOUT.rows,
         960,
@@ -4033,7 +4138,8 @@ describe("WorldRenderer pixel-art sprites", () => {
 
       // Resize updates footY without rebuilding the cached texture.
       renderer.resize(1440, 900);
-      const projection1440 = fitGridProjection(
+      const projection1440 = fitMapProjection(
+        renderer,
         DEFAULT_WORLD_LAYOUT.cols,
         DEFAULT_WORLD_LAYOUT.rows,
         1440,
@@ -4117,7 +4223,8 @@ describe("WorldRenderer pixel-art sprites", () => {
 
     try {
       renderer.resize(1440, 900);
-      const projection = fitGridProjection(
+      const projection = fitMapProjection(
+        renderer,
         DEFAULT_WORLD_LAYOUT.cols,
         DEFAULT_WORLD_LAYOUT.rows,
         1440,
@@ -4687,7 +4794,20 @@ describe("WorldRenderer pixel-art sprites", () => {
       const snapshot = makeSnapshot(offBots, 1_700_000_000_000);
       renderer.render(snapshot, 1_700_000_000_000);
 
-      const view = buildWorldViewModel(snapshot, DEFAULT_WORLD_LAYOUT, projection, 1_700_000_000_000);
+      const renderedProjection = fitMapProjection(
+        renderer,
+        DEFAULT_WORLD_LAYOUT.cols,
+        DEFAULT_WORLD_LAYOUT.rows,
+        1440,
+        900,
+      );
+      const renderedRadius = markerRadius(renderedProjection);
+      const view = buildWorldViewModel(
+        snapshot,
+        DEFAULT_WORLD_LAYOUT,
+        renderedProjection,
+        1_700_000_000_000,
+      );
       for (const plot of view.homePlots) {
         expect(plot.tile).toEqual(expectedHomes.get(plot.botId));
       }
@@ -4699,8 +4819,14 @@ describe("WorldRenderer pixel-art sprites", () => {
       const atlasNode = findMarkerAtScreen(sceneLayer, atlasMarker.screen);
       const atlasLabel = findTextChild(labelLayer, "Atlas Core PM");
       const atlasBadge = computeAvatarBadgeGeometry(
-        makeTestSpriteMetrics("dwarf", "medium", dwarfRect, radius, worldScaleForProjection(projection)),
-        radius,
+        makeTestSpriteMetrics(
+          "dwarf",
+          "medium",
+          dwarfRect,
+          renderedRadius,
+          worldScaleForProjection(renderedProjection),
+        ),
+        renderedRadius,
       );
       const atlasBadgeRect: LabelRect = {
         x: atlasMarker.screen.x + atlasBadge.x - atlasBadge.radius,
@@ -5206,7 +5332,8 @@ describe("area signs and camera", () => {
 
       const { root, floorLayer, sceneLayer } = getWorldLayers(stage);
       const boundary = new EventBoundary(stage);
-      const baseProjection = fitGridProjection(
+      const baseProjection = fitMapProjection(
+        renderer,
         DEFAULT_WORLD_LAYOUT.cols,
         DEFAULT_WORLD_LAYOUT.rows,
         1440,
@@ -5282,21 +5409,24 @@ describe("area signs and camera", () => {
 
       // 4. Resize keeps relative zoom and centered tile sensible.
       const beforeResizeCam = renderer.getCamera();
+      const mapHeightBeforeResize = 900 - renderer.getFooterHeight();
       const centerTileBeforeResize = screenToTile(
-        { x: 720, y: 450 },
+        { x: 720, y: mapHeightBeforeResize / 2 },
         applyCameraToProjection(baseProjection, beforeResizeCam),
       );
       renderer.resize(960, 640);
       const afterResizeCam = renderer.getCamera();
       expect(afterResizeCam.zoom).toBeCloseTo(beforeResizeCam.zoom, 6);
-      const resizedBase = fitGridProjection(
+      const resizedBase = fitMapProjection(
+        renderer,
         DEFAULT_WORLD_LAYOUT.cols,
         DEFAULT_WORLD_LAYOUT.rows,
         960,
         640,
       );
+      const mapHeightAfterResize = 640 - renderer.getFooterHeight();
       const centerTileAfterResize = screenToTile(
-        { x: 480, y: 320 },
+        { x: 480, y: mapHeightAfterResize / 2 },
         applyCameraToProjection(resizedBase, afterResizeCam),
       );
       expect(centerTileAfterResize.x).toBeCloseTo(centerTileBeforeResize.x, 1);
@@ -5443,7 +5573,8 @@ describe("campus walking", () => {
     const stage = new Container();
     const { ticker, advance } = createManualTicker();
     const renderer = new WorldRenderer(stage, FULL_CATALOG_WORLD_LAYOUT, ticker);
-    const baseProjection = fitGridProjection(
+    const baseProjection = fitMapProjection(
+      renderer,
       FULL_CATALOG_WORLD_LAYOUT.cols,
       FULL_CATALOG_WORLD_LAYOUT.rows,
       960,
@@ -5585,7 +5716,8 @@ describe("campus walking", () => {
     const stage = new Container();
     const { ticker, advance } = createManualTicker();
     const renderer = new WorldRenderer(stage, FULL_CATALOG_WORLD_LAYOUT, ticker);
-    const baseProjection = fitGridProjection(
+    const baseProjection = fitMapProjection(
+      renderer,
       FULL_CATALOG_WORLD_LAYOUT.cols,
       FULL_CATALOG_WORLD_LAYOUT.rows,
       960,
@@ -5636,12 +5768,18 @@ describe("campus walking", () => {
       expect(postTile.y).toBeCloseTo(roundedPost.y, 4);
       expect(postSpotKeys.has(tileKey(roundedPost))).toBe(true);
 
-      // Clear activity -> walks back to the same office desk.
+      // Clear activity -> walks back to a free office desk seat.
       renderActivity(null);
       advance(8_000, 50);
       const returnedTile = screenToTile(botNode.position, baseProjection);
-      expect(returnedTile.x).toBeCloseTo(roundedDesk.x, 4);
-      expect(returnedTile.y).toBeCloseTo(roundedDesk.y, 4);
+      const roundedReturned: TileCoord = {
+        x: Math.round(returnedTile.x),
+        y: Math.round(returnedTile.y),
+      };
+      expect(returnedTile.x).toBeCloseTo(roundedReturned.x, 4);
+      expect(returnedTile.y).toBeCloseTo(roundedReturned.y, 4);
+      expect(FULL_CATALOG_WORLD_LAYOUT.deskSeats).toContainEqual(roundedReturned);
+      expect(isTileInRect(roundedReturned, FULL_CATALOG_TOWN_MAP.campus.officeRect)).toBe(true);
     } finally {
       renderer.destroy();
       ticker.destroy();
@@ -5687,9 +5825,59 @@ describe("DynamicWorldRenderer", () => {
     return { root, floorLayer, sceneLayer, signLayer };
   }
 
-  function signTextsOnStage(stage: Container): string[] {
+  function footerHeightOnStage(stage: Container): number {
+    const { root } = stageLayers(stage);
+    const hudLayer = root.children.find((child) => child.label === "hud-layer");
+    const hudPanel = hudLayer instanceof Container ? hudLayer.children[0] : undefined;
+    return hudPanel instanceof Graphics ? hudPanel.getLocalBounds().height : 0;
+  }
+
+  function hoverTileOnStage(
+    stage: Container,
+    tile: TileCoord,
+    map: TownMap,
+    viewportWidth = 1440,
+    viewportHeight = 900,
+  ): void {
+    const { root, floorLayer } = stageLayers(stage);
+    const mapHeight = Math.max(1, viewportHeight - footerHeightOnStage(stage));
+    const baseProj = fitGridProjection(map.cols, map.rows, viewportWidth, mapHeight);
+    const screen = worldToScreen(tileToScreen(tile, baseProj), {
+      zoom: floorLayer.scale.x,
+      panX: floorLayer.position.x,
+      panY: floorLayer.position.y,
+    });
+    const boundary = new EventBoundary(root);
+    root.emit("pointermove", makePointerEvent(boundary, screen.x, screen.y));
+  }
+
+  function leaveStagePointer(stage: Container): void {
+    const { root } = stageLayers(stage);
+    root.emit("pointerleave", makePointerEvent(new EventBoundary(root), 0, 0));
+  }
+
+  function hoveredSignTextsForMap(
+    stage: Container,
+    map: TownMap,
+    viewportWidth = 1440,
+    viewportHeight = 900,
+  ): string[] {
     const { signLayer } = stageLayers(stage);
-    return signLayer.children.map((sign) => {
+    expect(signLayer.children).toHaveLength(0);
+    const titles: string[] = [];
+    for (const region of townMapRegions(map)) {
+      if (region.roomType === "corridor") {
+        continue;
+      }
+      hoverTileOnStage(
+        stage,
+        { x: region.rect.x, y: region.rect.y },
+        map,
+        viewportWidth,
+        viewportHeight,
+      );
+      expect(signLayer.children).toHaveLength(1);
+      const sign = signLayer.children[0];
       if (!(sign instanceof Container)) {
         throw new Error("Expected sign Container");
       }
@@ -5697,8 +5885,11 @@ describe("DynamicWorldRenderer", () => {
       if (text === undefined) {
         throw new Error("Expected sign Text");
       }
-      return text.text;
-    });
+      titles.push(text.text);
+    }
+    leaveStagePointer(stage);
+    expect(signLayer.children).toHaveLength(0);
+    return titles;
   }
 
   function extractBotTilesFromScene(
@@ -5763,7 +5954,8 @@ describe("DynamicWorldRenderer", () => {
 
       const { root, floorLayer } = stageLayers(stage);
       const layout30 = buildFullCatalogWorldLayout(30);
-      const baseProj = fitGridProjection(layout30.cols, layout30.rows, 960, 640);
+      const mapHeight = 640 - dynamicRenderer.getFooterHeight();
+      const baseProj = fitGridProjection(layout30.cols, layout30.rows, 960, mapHeight);
       expect(baseProj.tileHeight).toBe(12);
 
       // Drag ground down-right / up-left to pan toward Home 30 at the bottom of the map.
@@ -5777,24 +5969,26 @@ describe("DynamicWorldRenderer", () => {
         panX: floorLayer.position.x,
         panY: floorLayer.position.y,
       });
-      const home30Plot = layout30.townMap.homePlots[29];
-      if (home30Plot === undefined) {
-        throw new Error("Expected Home 30 plot");
+      const home30Region = (layout30.townMap.regions ?? []).filter(
+        (region) => region.roomType === "home",
+      )[29];
+      if (home30Region === undefined) {
+        throw new Error("Expected Home 30 region");
       }
       const home30Center = tileToScreen(
         {
-          x: home30Plot.plotRect.x + (home30Plot.plotRect.width - 1) / 2,
-          y: home30Plot.plotRect.y + (home30Plot.plotRect.height - 1) / 2,
+          x: home30Region.rect.x + (home30Region.rect.width - 1) / 2,
+          y: home30Region.rect.y + (home30Region.rect.height - 1) / 2,
         },
         pannedProjection,
       );
       expect(home30Center.x).toBeGreaterThanOrEqual(0);
       expect(home30Center.x).toBeLessThanOrEqual(960);
       expect(home30Center.y).toBeGreaterThanOrEqual(0);
-      expect(home30Center.y).toBeLessThanOrEqual(640);
+      expect(home30Center.y).toBeLessThanOrEqual(mapHeight);
 
-      // Pinch zoom out (ctrlKey wheel) reaches whole-map fit so all 4 map corners lie inside 960x640.
-      assertPinchZoomOutFitsMap(dynamicRenderer, floorLayer, layout30, baseProj, 960, 640);
+      // Pinch zoom out (ctrlKey wheel) reaches whole-map fit so all 4 map corners lie inside the map viewport above the footer.
+      assertPinchZoomOutFitsMap(dynamicRenderer, floorLayer, layout30, baseProj, 960, mapHeight);
       expect(floorLayer.scale.x).toBeLessThan(0.6);
     } finally {
       dynamicRenderer.destroy();
@@ -5811,11 +6005,12 @@ describe("DynamicWorldRenderer", () => {
       // Start on the 24x24 default town, zoom in and drag-pan to a custom viewport framing.
       dynamicRenderer.render(makeSnapshot(makeSyntheticRoster(8, "idle"), baseTime), baseTime);
       const initial = stageLayers(stage);
+      const mapHeight = 900 - dynamicRenderer.getFooterHeight();
       const baseProjDefault = fitGridProjection(
         DEFAULT_TOWN_MAP.cols,
         DEFAULT_TOWN_MAP.rows,
         1440,
-        900,
+        mapHeight,
       );
 
       dynamicRenderer.zoomAt(2, { x: 820, y: 410 });
@@ -5831,7 +6026,7 @@ describe("DynamicWorldRenderer", () => {
       expect(Math.hypot(panXBefore, panYBefore)).toBeGreaterThan(10);
 
       const centerTileBefore = screenToTile(
-        { x: 720, y: 450 },
+        { x: 720, y: mapHeight / 2 },
         applyCameraToProjection(baseProjDefault, { zoom: zoomBefore, panX: panXBefore, panY: panYBefore }),
       );
 
@@ -5854,9 +6049,9 @@ describe("DynamicWorldRenderer", () => {
       expect(afterExpanded.root).not.toBe(afterSameSize.root);
       expect(afterExpanded.floorLayer.scale.x).toBeCloseTo(zoomBefore, 6);
       expect(afterExpanded.sceneLayer.scale.x).toBeCloseTo(zoomBefore, 6);
-      const baseProjExpanded = fitGridProjection(expanded.cols, expanded.rows, 1440, 900);
+      const baseProjExpanded = fitGridProjection(expanded.cols, expanded.rows, 1440, mapHeight);
       const centerTileAfterExpanded = screenToTile(
-        { x: 720, y: 450 },
+        { x: 720, y: mapHeight / 2 },
         applyCameraToProjection(baseProjExpanded, {
           zoom: afterExpanded.floorLayer.scale.x,
           panX: afterExpanded.floorLayer.position.x,
@@ -5950,19 +6145,27 @@ describe("DynamicWorldRenderer", () => {
       dynamicRenderer.render(makeSnapshot(roster2, baseTime), baseTime);
 
       const initial = stageLayers(stage);
-      const defaultProj = fitGridProjection(
+      const defaultProj = fitMapProjection(
+        dynamicRenderer,
         DEFAULT_TOWN_MAP.cols,
         DEFAULT_TOWN_MAP.rows,
         1440,
         900,
       );
       const tilesBefore = extractBotTilesFromScene(initial.sceneLayer, defaultProj);
-      expect(signTextsOnStage(stage).sort()).toEqual(["Café", "Home 1", "Office", "Park"]);
+      expect(hoveredSignTextsForMap(stage, DEFAULT_TOWN_MAP).sort()).toEqual([
+        "Café",
+        "Home 1",
+        "Office",
+        "Park",
+      ]);
 
       // Rendering a 13-bot roster does NOT auto-grow homes or rebuild the renderer.
       dynamicRenderer.render(makeSnapshot(makeSyntheticRoster(13, "off"), baseTime + 1_000), baseTime + 1_000);
       expect(stageLayers(stage).root).toBe(initial.root);
-      expect(signTextsOnStage(stage).filter((text) => text.startsWith("Home "))).toHaveLength(1);
+      expect(
+        hoveredSignTextsForMap(stage, DEFAULT_TOWN_MAP).filter((text) => text.startsWith("Home ")),
+      ).toHaveLength(1);
 
       // Return to 2 bots, zoom, drag-pan, and select bot-01.
       dynamicRenderer.render(makeSnapshot(roster2, baseTime + 2_000), baseTime + 2_000);
@@ -5981,14 +6184,15 @@ describe("DynamicWorldRenderer", () => {
       expect(hasSelectionRing(initial.sceneLayer, "bot-01")).toBe(true);
       expect(hasSelectionRing(initial.sceneLayer, "bot-02")).toBe(false);
 
-      // Equivalent specs (null and DEFAULT_TOWN_SPEC()) compile identically -> no rebuild.
+      // Equivalent specs (null and DEFAULT_FREEFORM_TOWN_SPEC()) compile identically -> no rebuild.
       dynamicRenderer.setTownSpec(null);
       expect(stageLayers(stage).root).toBe(initial.root);
-      dynamicRenderer.setTownSpec(DEFAULT_TOWN_SPEC());
+      dynamicRenderer.setTownSpec(DEFAULT_FREEFORM_TOWN_SPEC());
       expect(stageLayers(stage).root).toBe(initial.root);
 
       // Swap to an edited spec with a second Café on the southwest lawn (1, 17).
       const editedSpec = placeRoom(DEFAULT_TOWN_SPEC(), "cafe", 1, 17);
+      const editedMap = compileTownSpec(editedSpec);
       dynamicRenderer.setTownSpec(editedSpec);
 
       const afterEdited = stageLayers(stage);
@@ -5996,7 +6200,9 @@ describe("DynamicWorldRenderer", () => {
       expect(
         afterEdited.sceneLayer.children.some((child) => child.label.startsWith("wall:cafe-1-17:")),
       ).toBe(true);
-      expect(signTextsOnStage(stage).filter((text) => text === "Café")).toHaveLength(2);
+      expect(
+        hoveredSignTextsForMap(stage, editedMap).filter((text) => text === "Café"),
+      ).toHaveLength(2);
 
       // Camera, sticky home, and selection carried across the spec swap.
       expect(afterEdited.floorLayer.scale.x).toBeCloseTo(zoomBefore, 6);
@@ -6005,8 +6211,14 @@ describe("DynamicWorldRenderer", () => {
       expect(hasSelectionRing(afterEdited.sceneLayer, "bot-01")).toBe(true);
       expect(hasSelectionRing(afterEdited.sceneLayer, "bot-02")).toBe(false);
 
-      const editedLayout = createWorldLayoutFromTownMap(compileTownSpec(editedSpec));
-      const editedProj = fitGridProjection(editedLayout.cols, editedLayout.rows, 1440, 900);
+      const editedLayout = createWorldLayoutFromTownMap(editedMap);
+      const editedProj = fitMapProjection(
+        dynamicRenderer,
+        editedLayout.cols,
+        editedLayout.rows,
+        1440,
+        900,
+      );
       const tilesAfterEdited = extractBotTilesFromScene(afterEdited.sceneLayer, editedProj);
       expect(tilesAfterEdited).toEqual(tilesBefore);
 
@@ -6021,7 +6233,9 @@ describe("DynamicWorldRenderer", () => {
       expect(
         afterReset.sceneLayer.children.some((child) => child.label.startsWith("wall:cafe-1-17:")),
       ).toBe(false);
-      expect(signTextsOnStage(stage).filter((text) => text === "Café")).toHaveLength(1);
+      expect(
+        hoveredSignTextsForMap(stage, DEFAULT_TOWN_MAP).filter((text) => text === "Café"),
+      ).toHaveLength(1);
       expect(afterReset.floorLayer.scale.x).toBeCloseTo(zoomBefore, 6);
       expect(afterReset.floorLayer.position.x).toBeCloseTo(panXBefore, 5);
       expect(afterReset.floorLayer.position.y).toBeCloseTo(panYBefore, 5);
@@ -6051,8 +6265,9 @@ describe("DynamicWorldRenderer", () => {
 
         const baseLayers = stageLayers(baselineStage);
         const nullLayers = stageLayers(explicitNullStage);
-        expect(signTextsOnStage(explicitNullStage)).toEqual(signTextsOnStage(baselineStage));
-        expect(signTextsOnStage(explicitNullStage).filter((t) => t.startsWith("Home "))).toHaveLength(1);
+        const explicitSigns = hoveredSignTextsForMap(explicitNullStage, DEFAULT_TOWN_MAP);
+        expect(explicitSigns).toEqual(hoveredSignTextsForMap(baselineStage, DEFAULT_TOWN_MAP));
+        expect(explicitSigns.filter((t) => t.startsWith("Home "))).toHaveLength(1);
         expect(nullLayers.sceneLayer.children.map((child) => child.label)).toEqual(
           baseLayers.sceneLayer.children.map((child) => child.label),
         );
@@ -6170,12 +6385,20 @@ describe("DynamicWorldRenderer", () => {
       const roster2 = makeSyntheticRoster(2, "off");
       dynamicRenderer.render(makeSnapshot(roster2, baseTime), baseTime);
       const expandedWithSecondHome = placeRoom(expandTown(DEFAULT_TOWN_SPEC(), "S", 10), "home", 1, 16);
+      const expandedMap = compileTownSpec(expandedWithSecondHome);
       dynamicRenderer.setTownSpec(expandedWithSecondHome);
-      expect(signTextsOnStage(stage).filter((text) => text.startsWith("Home"))).toHaveLength(2);
+      expect(
+        hoveredSignTextsForMap(stage, expandedMap).filter((text) => text.startsWith("Home")),
+      ).toHaveLength(2);
 
       // 2. Reset restores the exact 24x24 default town (1 home, original size).
       dynamicRenderer.setTownSpec(DEFAULT_TOWN_SPEC());
-      expect(signTextsOnStage(stage).sort()).toEqual(["Café", "Home 1", "Office", "Park"]);
+      expect(hoveredSignTextsForMap(stage, DEFAULT_TOWN_MAP).sort()).toEqual([
+        "Café",
+        "Home 1",
+        "Office",
+        "Park",
+      ]);
       expect(
         stageLayers(stage).sceneLayer.children.some((child) =>
           child.label.startsWith("wall:home-1-16:"),
@@ -6186,19 +6409,33 @@ describe("DynamicWorldRenderer", () => {
     }
   });
 
-  it("shows each house's owner name or Unassigned on its sign, updates live on rename or reassignment, and keeps unassigned off bots sleeping in the park", () => {
-    const signSubtitleForRoom = (stage: Container, roomId: string): string | null => {
+  it("shows each house's owner name or Unassigned on its hover sign, updates live on rename or reassignment, and keeps unassigned off bots sleeping in the park", () => {
+    const hoveredSignSubtitleForRoom = (
+      stage: Container,
+      roomId: string,
+      map: TownMap,
+      keepHover = false,
+    ): string | null => {
+      const region = townMapRegions(map).find((entry) => entry.id === roomId);
+      if (region === undefined) {
+        throw new Error(`Expected region ${roomId}`);
+      }
+      hoverTileOnStage(stage, { x: region.rect.x, y: region.rect.y }, map);
       const { signLayer } = stageLayers(stage);
-      const sign = signLayer.children.find(
-        (child): child is Container => child instanceof Container && child.label === `sign:${roomId}`,
-      );
-      if (sign === undefined) {
-        return null;
+      expect(signLayer.children).toHaveLength(1);
+      const sign = signLayer.children[0];
+      if (!(sign instanceof Container) || sign.label !== `sign:${roomId}`) {
+        throw new Error(`Expected hovered sign:${roomId}`);
       }
       const subtitle = sign.children.find(
         (child): child is Text => child instanceof Text && child.label === "sign-subtitle",
       );
-      return subtitle?.text ?? null;
+      const result = subtitle?.text ?? null;
+      if (!keepHover) {
+        leaveStagePointer(stage);
+        expect(signLayer.children).toHaveLength(0);
+      }
+      return result;
     };
 
     const stage = new Container();
@@ -6210,12 +6447,15 @@ describe("DynamicWorldRenderer", () => {
       const alpha = makeWorldBot({ id: "bot-synth-alpha", name: "Synth Alpha", state: "off" });
       const beta = makeWorldBot({ id: "bot-synth-beta", name: "Synth Beta", state: "off" });
 
-      // Default 24x24 town has one unassigned Home 1; both off bots sleep in the Park.
+      // Default 24x24 town has one unassigned Home 1 (shared pool): one off bot claims the
+      // unassigned bed and the other spawns in the Park. No sign is drawn until hovered.
       dynamicRenderer.render(makeSnapshot([alpha, beta], baseTime), baseTime);
-      expect(signSubtitleForRoom(stage, "home-1")).toBe("Unassigned");
-      expect(signSubtitleForRoom(stage, "office-desks")).toBeNull();
+      expect(stageLayers(stage).signLayer.children).toHaveLength(0);
+      expect(hoveredSignSubtitleForRoom(stage, "home-1", DEFAULT_TOWN_MAP)).toBe("Unassigned");
+      expect(hoveredSignSubtitleForRoom(stage, "office-desks", DEFAULT_TOWN_MAP)).toBeNull();
 
-      const defaultProj = fitGridProjection(
+      const defaultProj = fitMapProjection(
+        dynamicRenderer,
         DEFAULT_TOWN_MAP.cols,
         DEFAULT_TOWN_MAP.rows,
         1440,
@@ -6226,55 +6466,73 @@ describe("DynamicWorldRenderer", () => {
       const betaUnassignedTile = tilesUnassigned.get("bot-synth-beta");
       expect(alphaUnassignedTile).toBeDefined();
       expect(betaUnassignedTile).toBeDefined();
+      const defaultHome1Region = DEFAULT_TOWN_MAP.regions?.find((region) => region.id === "home-1");
       const defaultParkRects = roomRectsOfType(DEFAULT_TOWN_MAP, "park");
+      expect(defaultHome1Region).toBeDefined();
       expect(defaultParkRects).toHaveLength(1);
-      if (alphaUnassignedTile !== undefined && betaUnassignedTile !== undefined) {
-        expect(defaultParkRects.some((rect) => isTileInRect(alphaUnassignedTile, rect))).toBe(true);
+      if (
+        defaultHome1Region !== undefined &&
+        alphaUnassignedTile !== undefined &&
+        betaUnassignedTile !== undefined
+      ) {
+        expect(isTileInRect(alphaUnassignedTile, defaultHome1Region.rect)).toBe(true);
         expect(defaultParkRects.some((rect) => isTileInRect(betaUnassignedTile, rect))).toBe(true);
       }
 
       // Place a second home and assign Synth Alpha to Home 1 (second home stays Unassigned).
       const twoHomes = placeRoom(DEFAULT_TOWN_SPEC(), "home", 1, 16);
       const withAlphaAssigned = assignHomeBot(twoHomes, "home-1", "bot-synth-alpha");
+      const compiledTwoHomes = compileTownSpec(withAlphaAssigned);
       dynamicRenderer.setTownSpec(withAlphaAssigned);
 
-      expect(signSubtitleForRoom(stage, "home-1")).toBe("Synth Alpha");
-      expect(signSubtitleForRoom(stage, "home-1-16")).toBe("Unassigned");
+      expect(stageLayers(stage).signLayer.children).toHaveLength(0);
+      expect(hoveredSignSubtitleForRoom(stage, "home-1-16", compiledTwoHomes)).toBe("Unassigned");
+      expect(hoveredSignSubtitleForRoom(stage, "home-1", compiledTwoHomes, true)).toBe("Synth Alpha");
 
-      // Synth Alpha sleeps in Home 1 while unassigned Synth Beta still sleeps in the Park.
-      const compiledTwoHomes = compileTownSpec(withAlphaAssigned);
+      // Synth Alpha sleeps in its assigned Home 1 while unassigned Synth Beta claims the unassigned second home.
       const tilesAssigned = extractBotTilesFromScene(stageLayers(stage).sceneLayer, defaultProj);
-      const home1Plot = compiledTwoHomes.homePlots.find((plot) => plot.id === "home-1");
-      expect(home1Plot).toBeDefined();
+      const home1Region = compiledTwoHomes.regions?.find((region) => region.id === "home-1");
+      const home2Region = compiledTwoHomes.regions?.find((region) => region.id === "home-1-16");
+      expect(home1Region).toBeDefined();
+      expect(home2Region).toBeDefined();
       const alphaAssignedTile = tilesAssigned.get("bot-synth-alpha");
-      const betaStillParkTile = tilesAssigned.get("bot-synth-beta");
+      const betaSecondHomeTile = tilesAssigned.get("bot-synth-beta");
       expect(alphaAssignedTile).toBeDefined();
-      expect(betaStillParkTile).toBeDefined();
-      const twoHomesParkRects = roomRectsOfType(compiledTwoHomes, "park");
-      expect(twoHomesParkRects).toHaveLength(1);
+      expect(betaSecondHomeTile).toBeDefined();
       if (
-        home1Plot !== undefined &&
+        home1Region !== undefined &&
+        home2Region !== undefined &&
         alphaAssignedTile !== undefined &&
-        betaStillParkTile !== undefined
+        betaSecondHomeTile !== undefined
       ) {
-        expect(isTileInRect(alphaAssignedTile, home1Plot.houseRect)).toBe(true);
-        expect(twoHomesParkRects.some((rect) => isTileInRect(betaStillParkTile, rect))).toBe(true);
+        expect(isTileInRect(alphaAssignedTile, home1Region.rect)).toBe(true);
+        expect(isTileInRect(betaSecondHomeTile, home2Region.rect)).toBe(true);
       }
 
-      // Renaming Synth Alpha updates Home 1's owner indicator immediately.
+      // Renaming Synth Alpha updates the currently hovered Home 1 sign immediately.
       const alphaRenamed = makeWorldBot({
         id: "bot-synth-alpha",
         name: "Synth Alpha Prime",
         state: "off",
       });
       dynamicRenderer.render(makeSnapshot([alphaRenamed, beta], baseTime + 5_000), baseTime + 5_000);
-      expect(signSubtitleForRoom(stage, "home-1")).toBe("Synth Alpha Prime");
-      expect(signSubtitleForRoom(stage, "home-1-16")).toBe("Unassigned");
+      const renamedSign = stageLayers(stage).signLayer.children[0];
+      if (!(renamedSign instanceof Container) || renamedSign.label !== "sign:home-1") {
+        throw new Error("Expected live-updated hovered sign:home-1");
+      }
+      const renamedSubtitle = renamedSign.children.find(
+        (child): child is Text => child instanceof Text && child.label === "sign-subtitle",
+      );
+      expect(renamedSubtitle?.text).toBe("Synth Alpha Prime");
+      expect(hoveredSignSubtitleForRoom(stage, "home-1-16", compiledTwoHomes)).toBe("Unassigned");
 
       // Unassigning Home 1 reverts the house sign back to "Unassigned".
-      dynamicRenderer.setTownSpec(assignHomeBot(withAlphaAssigned, "home-1", null));
-      expect(signSubtitleForRoom(stage, "home-1")).toBe("Unassigned");
-      expect(signSubtitleForRoom(stage, "home-1-16")).toBe("Unassigned");
+      const unassignedSpec = assignHomeBot(withAlphaAssigned, "home-1", null);
+      const compiledUnassigned = compileTownSpec(unassignedSpec);
+      dynamicRenderer.setTownSpec(unassignedSpec);
+      expect(stageLayers(stage).signLayer.children).toHaveLength(0);
+      expect(hoveredSignSubtitleForRoom(stage, "home-1", compiledUnassigned)).toBe("Unassigned");
+      expect(hoveredSignSubtitleForRoom(stage, "home-1-16", compiledUnassigned)).toBe("Unassigned");
     } finally {
       dynamicRenderer.destroy();
     }
@@ -6391,7 +6649,13 @@ describe("DynamicWorldRenderer", () => {
       controller.enter(null);
       controller.setTool({ kind: "place-room", roomType: "cafe" });
 
-      const baseProj = fitGridProjection(DEFAULT_TOWN_MAP.cols, DEFAULT_TOWN_MAP.rows, 1440, 900);
+      const baseProj = fitMapProjection(
+        dynamicRenderer,
+        DEFAULT_TOWN_MAP.cols,
+        DEFAULT_TOWN_MAP.rows,
+        1440,
+        900,
+      );
 
       // Hover valid tile (1, 17) -> green ghost, no invalid reason tooltip.
       const validScreen = tileToScreen({ x: 1, y: 17 }, baseProj);
@@ -6409,13 +6673,18 @@ describe("DynamicWorldRenderer", () => {
       expect(overlay.reasonLayer.visible).toBe(true);
       expect(overlay.reasonText.text).toBe("Overlaps the Café");
 
-      // Click valid tile (1, 17) -> places Café and redraws via setTownSpec while keeping edit mode.
+      // Click valid tile (1, 17) -> places Café stamp and redraws via setTownSpec while keeping edit mode.
       root.emit("pointerdown", makePointerEvent(new EventBoundary(root), validScreen.x, validScreen.y));
       root.emit("pointerup", makePointerEvent(new EventBoundary(root), validScreen.x, validScreen.y));
-      expect(controller.getState().draft?.rooms.some((r) => r.id === "cafe-1-17")).toBe(true);
+      expect(controller.getState().draft?.regions?.some((r) => r.id === "cafe-1-17")).toBe(true);
+      expect(
+        controller
+          .getState()
+          .draft?.items.some((item) => item.id.startsWith("cafe-1-17-") && item.kind === "snack-counter"),
+      ).toBe(true);
       expect(stageLayers(stage).root).not.toBe(root);
       expect(
-        stageLayers(stage).sceneLayer.children.some((c) => c.label.startsWith("wall:cafe-1-17:")),
+        stageLayers(stage).sceneLayer.children.some((c) => c.label === "wall:freeform:north:1,17"),
       ).toBe(true);
 
       // Switch to Path tool and drag across 3 grass tiles -> survives setTownSpec rebuilds continuously.
@@ -6438,10 +6707,65 @@ describe("DynamicWorldRenderer", () => {
       const lastPt = tileToScreen(dragTiles[2] ?? { x: 0, y: 19 }, baseProj);
       root.emit("pointerup", makePointerEvent(new EventBoundary(root), lastPt.x, lastPt.y));
 
-      const pathKeys = new Set((controller.getState().draft?.pathTiles ?? []).map(tileKey));
+      const pathKeys = new Set(
+        (controller.getState().draft?.floors ?? [])
+          .filter((cell) => cell.kind === "path")
+          .map(tileKey),
+      );
       for (const tile of dragTiles) {
         expect(pathKeys.has(tileKey(tile))).toBe(true);
       }
+
+      // Switch to Door tool, hover/click Café's west edge at (1, 12) -> draws edge ghost and places doorway frame.
+      controller.setTool({ kind: "door" });
+      dynamicRenderer.setEditPointerHandlers({
+        onHoverTile: (tile, edge) => controller.hover(tile, edge ?? null),
+        onClickTile: (tile, edge) => {
+          controller.applyAt(tile, "click", edge);
+        },
+        onDragTile: (tile) => {
+          controller.applyAt(tile, "drag");
+        },
+        shouldDragPaintTile: (tile) => controller.shouldDragPaintTile(tile),
+      });
+      const cafeWestCorners = tileDiamondPoints({ x: 1, y: 12 }, baseProj);
+      const cafeWestMid = {
+        x: (cafeWestCorners[3].x + cafeWestCorners[0].x) / 2,
+        y: (cafeWestCorners[3].y + cafeWestCorners[0].y) / 2,
+      };
+      const cafeCenter = tileToScreen({ x: 1, y: 12 }, baseProj);
+      const cafeWestPoint = {
+        x: cafeCenter.x + (cafeWestMid.x - cafeCenter.x) * 0.7,
+        y: cafeCenter.y + (cafeWestMid.y - cafeCenter.y) * 0.7,
+      };
+      root = stageLayers(stage).root;
+      root.emit(
+        "pointermove",
+        makePointerEvent(new EventBoundary(root), cafeWestPoint.x, cafeWestPoint.y),
+      );
+      expect(controller.getState().ghost).toMatchObject({
+        rect: { x: 1, y: 12, width: 1, height: 1 },
+        edge: "west",
+        valid: true,
+      });
+      expect(fillColorsOf(getEditOverlayNodes(stage).ghostGraphics)).toContain(STATE_COLORS.idle);
+
+      root.emit(
+        "pointerdown",
+        makePointerEvent(new EventBoundary(root), cafeWestPoint.x, cafeWestPoint.y),
+      );
+      root.emit(
+        "pointerup",
+        makePointerEvent(new EventBoundary(root), cafeWestPoint.x, cafeWestPoint.y),
+      );
+      expect(
+        controller
+          .getState()
+          .draft?.doors.some((d) => d.x === 1 && d.y === 12 && d.edge === "west"),
+      ).toBe(true);
+      expect(
+        stageLayers(stage).sceneLayer.children.some((c) => c.label === "doorway:freeform:west:1,12"),
+      ).toBe(true);
 
       // Check invalid reason pill clears the right-side edit panel at both 1440x900 and 960x640.
       for (const size of [
@@ -6509,7 +6833,13 @@ describe("DynamicWorldRenderer", () => {
       controller.enter(null);
       controller.setTool({ kind: "place-room", roomType: "cafe" });
 
-      const baseProj = fitGridProjection(DEFAULT_TOWN_MAP.cols, DEFAULT_TOWN_MAP.rows, 1440, 900);
+      const baseProj = fitMapProjection(
+        dynamicRenderer,
+        DEFAULT_TOWN_MAP.cols,
+        DEFAULT_TOWN_MAP.rows,
+        1440,
+        900,
+      );
       const validScreen = tileToScreen({ x: 1, y: 17 }, baseProj);
       const { root } = stageLayers(stage);
 
@@ -6536,7 +6866,7 @@ describe("DynamicWorldRenderer", () => {
       expect(fillColorsOf(getEditOverlayNodes(stage).ghostGraphics)).toEqual([]);
 
       // Clicking on the non-canvas element places nothing and keeps the ghost cleared.
-      const roomCountBefore = controller.getState().draft?.rooms.length ?? 0;
+      const regionCountBefore = controller.getState().draft?.regions?.length ?? 0;
       root.emit(
         "pointerdown",
         makePointerEvent(new EventBoundary(root), validScreen.x, validScreen.y, {
@@ -6551,14 +6881,16 @@ describe("DynamicWorldRenderer", () => {
       );
       expect(onClickTile).not.toHaveBeenCalled();
       expect(onDragTile).not.toHaveBeenCalled();
-      expect(controller.getState().draft?.rooms.length).toBe(roomCountBefore);
-      expect(controller.getState().draft?.rooms.some((r) => r.id === "cafe-1-17")).toBe(false);
+      expect(controller.getState().draft?.regions?.length).toBe(regionCountBefore);
+      expect(controller.getState().draft?.regions?.some((r) => r.id === "cafe-1-17")).toBe(false);
       expect(controller.getState().ghost).toBeNull();
 
       // Path drag-paint tool also ignores pointerdown on a non-canvas element.
       controller.setTool({ kind: "path" });
       const grassPt = tileToScreen({ x: 0, y: 17 }, baseProj);
-      const pathCountBefore = controller.getState().draft?.pathTiles.length ?? 0;
+      const pathCountBefore = (controller.getState().draft?.floors ?? []).filter(
+        (cell) => cell.kind === "path",
+      ).length;
       root.emit(
         "pointerdown",
         makePointerEvent(new EventBoundary(root), grassPt.x, grassPt.y, {
@@ -6572,7 +6904,97 @@ describe("DynamicWorldRenderer", () => {
         }),
       );
       expect(onDragTile).not.toHaveBeenCalled();
-      expect(controller.getState().draft?.pathTiles.length).toBe(pathCountBefore);
+      expect(
+        (controller.getState().draft?.floors ?? []).filter((cell) => cell.kind === "path").length,
+      ).toBe(pathCountBefore);
+    } finally {
+      dynamicRenderer.destroy();
+    }
+  });
+
+  it("translates carried stay-put bot tiles on north and west town expands and restores them on cancel", () => {
+    const stage = new Container();
+    const dynamicRenderer = new DynamicWorldRenderer(stage);
+    const controller = createMapEditorController({
+      onActiveChange: (active) => {
+        dynamicRenderer.setEditMode(active);
+      },
+      onPreviewSpec: (spec) => {
+        dynamicRenderer.setTownSpec(spec);
+      },
+    });
+
+    const floors: { x: number; y: number; kind: "office-carpet" }[] = [];
+    for (let y = 2; y <= 6; y += 1) {
+      for (let x = 3; x <= 9; x += 1) {
+        floors.push({ x, y, kind: "office-carpet" });
+      }
+    }
+    const initialSpec: FreeformTownSpec = {
+      cols: 14,
+      rows: 12,
+      floors,
+      wallEdges: [],
+      doors: [{ x: 6, y: 6, edge: "south" }],
+      items: [
+        {
+          id: "desk-anchor",
+          kind: "desk",
+          origin: { x: 5, y: 3 },
+          footprint: { width: 1, height: 1 },
+          facing: "west",
+        },
+      ],
+    };
+
+    try {
+      dynamicRenderer.resize(1280, 800);
+      dynamicRenderer.setTownSpec(initialSpec);
+
+      const baseTime = 1_700_000_000_000;
+      const workingBot = makeWorldBot({
+        id: "bot-stay",
+        name: "Stay Bot",
+        state: "working",
+      });
+      // Poll 1: bot-stay sits at desk-anchor's seat (4, 3).
+      dynamicRenderer.render(makeSnapshot([workingBot], baseTime), baseTime);
+      const projInitial = fitMapProjection(dynamicRenderer, 14, 12, 1280, 800);
+      expect(
+        extractBotTilesFromScene(stageLayers(stage).sceneLayer, projInitial).get("bot-stay"),
+      ).toEqual({ x: 4, y: 3 });
+
+      // Poll 2: bot-stay turns off (0 beds in town) -> stays put at (4, 3).
+      const offBot = makeWorldBot({
+        id: "bot-stay",
+        name: "Stay Bot",
+        state: "off",
+      });
+      dynamicRenderer.render(makeSnapshot([offBot], baseTime + 5_000), baseTime + 5_000);
+      expect(
+        extractBotTilesFromScene(stageLayers(stage).sceneLayer, projInitial).get("bot-stay"),
+      ).toEqual({ x: 4, y: 3 });
+
+      // Expand north by 4 via editor -> coordinates shift by (0, +4); stay-put bot stays on its true tile (4, 7).
+      controller.enter(initialSpec);
+      expect(controller.expand("N", 4)).toBe(true);
+      const projAfterNorth = fitMapProjection(dynamicRenderer, 14, 16, 1280, 800);
+      expect(
+        extractBotTilesFromScene(stageLayers(stage).sceneLayer, projAfterNorth).get("bot-stay"),
+      ).toEqual({ x: 4, y: 7 });
+
+      // Expand west by 3 via editor -> coordinates shift by (+3, 0); stay-put bot stays on its true tile (7, 7).
+      expect(controller.expand("W", 3)).toBe(true);
+      const projAfterWest = fitMapProjection(dynamicRenderer, 17, 16, 1280, 800);
+      expect(
+        extractBotTilesFromScene(stageLayers(stage).sceneLayer, projAfterWest).get("bot-stay"),
+      ).toEqual({ x: 7, y: 7 });
+
+      // Cancel restores the original 14x12 spec -> stay-put bot returns to its original true tile (4, 3).
+      controller.cancel();
+      expect(
+        extractBotTilesFromScene(stageLayers(stage).sceneLayer, projInitial).get("bot-stay"),
+      ).toEqual({ x: 4, y: 3 });
     } finally {
       dynamicRenderer.destroy();
     }
@@ -6633,6 +7055,8 @@ describe("external-only Post Office parcels in WorldRenderer", () => {
         FULL_CATALOG_WORLD_LAYOUT,
         baseProjection,
         arrivalTime,
+        undefined,
+        { currentTiles: renderer.getPlacedTiles() },
       );
       expect(viewAtArrival.packagesInFlight).toBe(2);
       expect(viewAtArrival.parcelViews.map((v) => ({ id: v.id, phase: v.phase }))).toEqual([
@@ -6998,6 +7422,704 @@ describe("usage vault rendering and hover tooltip", () => {
       expect(drawVaultSpy).toHaveBeenCalled();
     } finally {
       renderer.destroy();
+    }
+  });
+});
+
+describe("hover-only building signs", () => {
+  function readSingleSign(signLayer: Container): {
+    readonly node: Container;
+    readonly id: string;
+    readonly title: string;
+    readonly subtitle: string | null;
+  } {
+    expect(signLayer.children).toHaveLength(1);
+    const node = signLayer.children[0];
+    if (!(node instanceof Container)) {
+      throw new Error("Expected sign Container in sign-layer");
+    }
+    const titleNode = node.children.find(
+      (child): child is Text => child instanceof Text && child.label === "sign-title",
+    );
+    if (titleNode === undefined) {
+      throw new Error("Expected sign-title Text node");
+    }
+    const subtitleNode = node.children.find(
+      (child): child is Text => child instanceof Text && child.label === "sign-subtitle",
+    );
+    return {
+      node,
+      id: node.label,
+      title: titleNode.text,
+      subtitle: subtitleNode?.text ?? null,
+    };
+  }
+
+  function emitHoverTile(
+    root: Container,
+    renderer: WorldRenderer,
+    tile: TileCoord,
+    options?: { readonly nativeTarget?: { readonly tagName: string } | null },
+  ): void {
+    const screen = worldToScreen(
+      tileToScreen(tile, renderer.getBaseProjection()),
+      renderer.getCamera(),
+    );
+    const boundary = new EventBoundary(root);
+    root.emit("pointermove", makePointerEvent(boundary, screen.x, screen.y, options));
+  }
+
+  it("hides all room, landmark, and home signs at rest, shows only the hovered region's sign (including home owners), swaps across regions, and hides on empty ground, non-canvas targets, drag-pan, or pointer-leave", () => {
+    const baseSpec = expandTown(DEFAULT_TOWN_SPEC(), "E", 10);
+    const withHome2 = placeRoom(baseSpec, "home", 1, 16);
+    const withLandmark = placeRoom(withHome2, "clock-tower", 24, 1);
+    const withOwner = assignHomeBot(withLandmark, "home-1", "bot-alpha");
+    const map = compileTownSpec(withOwner);
+    const layout = createWorldLayoutFromTownMap(map);
+
+    const stage = new Container();
+    const renderer = new WorldRenderer(stage, layout);
+
+    try {
+      renderer.resize(1440, 900);
+      const now = 1_760_000_000_000;
+      const snapshot = makeSnapshot(
+        [
+          makeWorldBot({ id: "bot-alpha", name: "Alpha", state: "off" }),
+          makeWorldBot({ id: "bot-beta", name: "Beta", state: "working" }),
+        ],
+        now,
+      );
+      renderer.render(snapshot, now);
+
+      const { root, signLayer } = getWorldLayers(stage);
+      const boundary = new EventBoundary(root);
+
+      // 1. At rest nothing is hovered: zero signs drawn, including home owner subtitles.
+      expect(signLayer.children).toHaveLength(0);
+
+      const regions = townMapRegions(map);
+      const office = regions.find((r) => r.id === "office-desks");
+      const homeAssigned = regions.find((r) => r.id === "home-1");
+      const homeUnassigned = regions.find((r) => r.id === "home-1-16");
+      const clockTower = regions.find((r) => r.id === "clock-tower-24-1");
+      if (
+        office === undefined ||
+        homeAssigned === undefined ||
+        homeUnassigned === undefined ||
+        clockTower === undefined
+      ) {
+        throw new Error("Expected office, homes, and clock-tower regions");
+      }
+
+      // 2. Hovering an office tile shows only the Office sign at its expected buildZoneLabels position.
+      const expectedLabels = buildZoneLabels(
+        layout,
+        applyCameraToProjection(renderer.getBaseProjection(), renderer.getCamera()),
+        { width: 1440, height: 900 },
+        new Map([
+          ["home-1", { text: "Alpha", assigned: true }],
+          ["home-1-16", { text: "Unassigned", assigned: false }],
+        ]),
+      );
+      const expectedOfficeLabel = expectedLabels.find((l) => l.id === office.id);
+      if (expectedOfficeLabel === undefined) {
+        throw new Error("Expected Office ZoneLabelModel");
+      }
+
+      emitHoverTile(root, renderer, { x: office.rect.x, y: office.rect.y });
+      const firstOfficeSign = readSingleSign(signLayer);
+      expect(firstOfficeSign.id).toBe(`sign:${office.id}`);
+      expect(firstOfficeSign.title).toBe("Office");
+      expect(firstOfficeSign.subtitle).toBeNull();
+      expect(firstOfficeSign.node.position.x).toBeCloseTo(expectedOfficeLabel.rect.x, 4);
+      expect(firstOfficeSign.node.position.y).toBeCloseTo(expectedOfficeLabel.rect.y, 4);
+
+      // Moving to another tile in the same region keeps the same sign Container without rebuilding.
+      emitHoverTile(root, renderer, { x: office.rect.x + 1, y: office.rect.y + 1 });
+      expect(readSingleSign(signLayer).node).toBe(firstOfficeSign.node);
+
+      // Zooming and panning while hovered repositions the sign in place without rebuilding.
+      renderer.zoomAt(1.5, { x: 720, y: 450 });
+      expect(readSingleSign(signLayer).node).toBe(firstOfficeSign.node);
+      const xBeforePan = firstOfficeSign.node.position.x;
+      const yBeforePan = firstOfficeSign.node.position.y;
+      renderer.panBy(-40, 25);
+      expect(readSingleSign(signLayer).node).toBe(firstOfficeSign.node);
+      expect(firstOfficeSign.node.position.x).not.toBeCloseTo(xBeforePan, 1);
+      expect(firstOfficeSign.node.position.y).not.toBeCloseTo(yBeforePan, 1);
+      renderer.resetCamera();
+
+      // Moving to assigned home swaps to Home 1 with owner subtitle "Alpha".
+      emitHoverTile(root, renderer, { x: homeAssigned.rect.x, y: homeAssigned.rect.y });
+      const assignedSign = readSingleSign(signLayer);
+      expect(assignedSign.id).toBe("sign:home-1");
+      expect(assignedSign.title).toBe("Home 1");
+      expect(assignedSign.subtitle).toBe("Alpha");
+
+      // Moving to unassigned home swaps to Home 2 with subtitle "Unassigned".
+      emitHoverTile(root, renderer, { x: homeUnassigned.rect.x, y: homeUnassigned.rect.y });
+      const unassignedSign = readSingleSign(signLayer);
+      expect(unassignedSign.id).toBe("sign:home-1-16");
+      expect(unassignedSign.subtitle).toBe("Unassigned");
+
+      // Moving to a landmark (Clock Tower) swaps to only that landmark's sign.
+      emitHoverTile(root, renderer, { x: clockTower.rect.x, y: clockTower.rect.y });
+      const landmarkSign = readSingleSign(signLayer);
+      expect(landmarkSign.id).toBe("sign:clock-tower-24-1");
+      expect(landmarkSign.title).toBe("Clock Tower");
+      expect(landmarkSign.subtitle).toBeNull();
+
+      // Moving off any labeled region onto empty grass/border tile hides the sign.
+      emitHoverTile(root, renderer, { x: 0, y: 0 });
+      expect(signLayer.children).toHaveLength(0);
+
+      // Re-hovering then emitting pointerleave hides the sign.
+      emitHoverTile(root, renderer, { x: office.rect.x, y: office.rect.y });
+      expect(signLayer.children).toHaveLength(1);
+      root.emit("pointerleave", makePointerEvent(boundary, 0, 0));
+      expect(signLayer.children).toHaveLength(0);
+
+      // Non-canvas pointer target (DOM panel over canvas) hides the sign.
+      emitHoverTile(root, renderer, { x: office.rect.x, y: office.rect.y });
+      expect(signLayer.children).toHaveLength(1);
+      emitHoverTile(root, renderer, { x: office.rect.x, y: office.rect.y }, {
+        nativeTarget: { tagName: "DIV" },
+      });
+      expect(signLayer.children).toHaveLength(0);
+
+      // Starting a ground drag-pan hides the hovered sign.
+      emitHoverTile(root, renderer, { x: office.rect.x, y: office.rect.y });
+      expect(signLayer.children).toHaveLength(1);
+      root.emit("pointerdown", makePointerEvent(boundary, 400, 400));
+      root.emit("pointermove", makePointerEvent(boundary, 440, 420));
+      expect(signLayer.children).toHaveLength(0);
+      root.emit("pointerup", makePointerEvent(boundary, 440, 420));
+    } finally {
+      renderer.destroy();
+    }
+  });
+
+  it("hides any hovered sign when entering edit mode and shows no signs while editing", () => {
+    const stage = new Container();
+    const renderer = new WorldRenderer(stage, DEFAULT_WORLD_LAYOUT);
+
+    try {
+      renderer.resize(1440, 900);
+      const { root, signLayer } = getWorldLayers(stage);
+      const office = townMapRegions(DEFAULT_TOWN_MAP).find((r) => r.id === "office-desks");
+      const park = townMapRegions(DEFAULT_TOWN_MAP).find((r) => r.id === "park");
+      if (office === undefined || park === undefined) {
+        throw new Error("Expected default office and park regions");
+      }
+
+      emitHoverTile(root, renderer, { x: office.rect.x, y: office.rect.y });
+      expect(readSingleSign(signLayer).id).toBe("sign:office-desks");
+
+      // Entering edit mode hides the sign immediately.
+      renderer.setEditMode(true);
+      expect(signLayer.children).toHaveLength(0);
+
+      // Moving the pointer over any labeled region while editing shows no sign.
+      emitHoverTile(root, renderer, { x: office.rect.x, y: office.rect.y });
+      expect(signLayer.children).toHaveLength(0);
+      emitHoverTile(root, renderer, { x: park.rect.x, y: park.rect.y });
+      expect(signLayer.children).toHaveLength(0);
+
+      // Exiting edit mode stays empty until a region is hovered again.
+      renderer.setEditMode(false);
+      expect(signLayer.children).toHaveLength(0);
+      emitHoverTile(root, renderer, { x: park.rect.x, y: park.rect.y });
+      expect(readSingleSign(signLayer).id).toBe("sign:park");
+    } finally {
+      renderer.destroy();
+    }
+  });
+
+  it("keeps bot name label layout unchanged by still reserving all sign rects when no sign is drawn", () => {
+    const layoutSpy = vi.mocked(layoutMarkerLabels);
+    layoutSpy.mockClear();
+
+    const stage = new Container();
+    const renderer = new WorldRenderer(stage, DEFAULT_WORLD_LAYOUT);
+
+    try {
+      renderer.resize(1440, 900);
+      const now = 1_760_000_000_000;
+      const snapshot = makeSnapshot(
+        [
+          makeWorldBot({ id: "bot-1", name: "Alpha", state: "working" }),
+          makeWorldBot({ id: "bot-2", name: "Beta", state: "idle" }),
+          makeWorldBot({ id: "bot-3", name: "Gamma", state: "off" }),
+        ],
+        now,
+      );
+      renderer.render(snapshot, now);
+
+      const { root, signLayer, labelLayer } = getWorldLayers(stage);
+      expect(signLayer.children).toHaveLength(0);
+
+      // layoutMarkerLabels received the full reserved zone label set (all 4 default regions).
+      expect(layoutSpy).toHaveBeenCalledTimes(1);
+      const passedZoneLabels = layoutSpy.mock.calls[0]?.[1];
+      expect(passedZoneLabels).toBeDefined();
+      expect(passedZoneLabels?.map((z) => z.id).sort()).toEqual([
+        "cafe",
+        "home-1",
+        "office-desks",
+        "park",
+      ]);
+
+      const snapshotLabelPositions = () =>
+        labelLayer.children
+          .filter((child): child is Text => child instanceof Text && child.visible)
+          .map((node) => ({ text: node.text, x: node.position.x, y: node.position.y }));
+      const positionsBeforeHover = snapshotLabelPositions();
+
+      // Hovering a building shows its sign without shifting any bot name label.
+      const office = townMapRegions(DEFAULT_TOWN_MAP).find((r) => r.id === "office-desks");
+      if (office === undefined) {
+        throw new Error("Expected office region");
+      }
+      emitHoverTile(root, renderer, { x: office.rect.x, y: office.rect.y });
+      expect(readSingleSign(signLayer).id).toBe("sign:office-desks");
+      expect(snapshotLabelPositions()).toEqual(positionsBeforeHover);
+    } finally {
+      renderer.destroy();
+    }
+  });
+
+  it("shows both the Usage Vault usage tooltip and its building sign on hover, and hides both on leave or edit mode", () => {
+    const spec = placeRoom(expandTown(DEFAULT_TOWN_SPEC(), "E", 8), "usage-vault", 24, 1);
+    const map = compileTownSpec(spec);
+    const layout = createWorldLayoutFromTownMap(map);
+    const stage = new Container();
+    const renderer = new WorldRenderer(stage, layout);
+
+    try {
+      renderer.resize(1280, 720);
+      const now = 1_760_000_000_000;
+      renderer.render(
+        {
+          generatedAt: now,
+          feedStale: false,
+          error: null,
+          bots: [],
+          packages: [],
+          usage: {
+            percentUsed: 0.4,
+            nextResetMs: now + 2 * 60 * 60 * 1000,
+          },
+        },
+        now,
+      );
+
+      const { root, signLayer } = getWorldLayers(stage);
+      const tooltipLayer = root.children.find((c) => c.label === "usage-tooltip");
+      if (!(tooltipLayer instanceof Container)) {
+        throw new Error("Expected usage-tooltip Container");
+      }
+
+      // Neither sign nor usage tooltip visible at rest.
+      expect(signLayer.children).toHaveLength(0);
+      expect(tooltipLayer.visible).toBe(false);
+
+      // Hovering the Usage Vault tile shows both its tooltip and its sign.
+      emitHoverTile(root, renderer, { x: 25, y: 2 });
+      expect(tooltipLayer.visible).toBe(true);
+      const vaultSign = readSingleSign(signLayer);
+      expect(vaultSign.id).toBe("sign:usage-vault-24-1");
+      expect(vaultSign.title).toBe("Usage Vault");
+
+      // Pointer leave hides both.
+      root.emit("pointerleave", makePointerEvent(new EventBoundary(root), 0, 0));
+      expect(tooltipLayer.visible).toBe(false);
+      expect(signLayer.children).toHaveLength(0);
+
+      // Re-hover then enter edit mode hides both.
+      emitHoverTile(root, renderer, { x: 25, y: 2 });
+      expect(tooltipLayer.visible).toBe(true);
+      expect(signLayer.children).toHaveLength(1);
+      renderer.setEditMode(true);
+      expect(tooltipLayer.visible).toBe(false);
+      expect(signLayer.children).toHaveLength(0);
+    } finally {
+      renderer.destroy();
+    }
+  });
+});
+
+describe("footer legend and map viewport", () => {
+  function inspectHudNodes(stage: Container): {
+    readonly root: Container;
+    readonly hudLayer: Container;
+    readonly hudPanel: Graphics;
+    readonly hudTitle: Text;
+    readonly hudUpdatedText: Text;
+    readonly hudLegendRowsLayer: Container;
+    readonly hudBannerLayer: Container;
+  } {
+    const { root, hudLayer } = getWorldLayers(stage);
+    const hudPanel = hudLayer.children[0];
+    const hudTitle = hudLayer.children[1];
+    const hudUpdatedText = hudLayer.children[2];
+    const hudLegendRowsLayer = hudLayer.children[3];
+    const hudBannerLayer = hudLayer.children[4];
+    if (
+      !(hudPanel instanceof Graphics) ||
+      !(hudTitle instanceof Text) ||
+      !(hudUpdatedText instanceof Text) ||
+      !(hudLegendRowsLayer instanceof Container) ||
+      !(hudBannerLayer instanceof Container)
+    ) {
+      throw new Error("Expected footer HUD children [Graphics, Text, Text, Container, Container]");
+    }
+    return {
+      root,
+      hudLayer,
+      hudPanel,
+      hudTitle,
+      hudUpdatedText,
+      hudLegendRowsLayer,
+      hudBannerLayer,
+    };
+  }
+
+  it("renders a full-width bottom footer bar with single-row wide layout, wrapped narrow layout, right-end Edit map reserve, and banners above legend", () => {
+    const stage = new Container();
+    const renderer = new WorldRenderer(stage, DEFAULT_WORLD_LAYOUT);
+    const reportedHeights: number[] = [];
+    renderer.setOnFooterHeightChange((height) => {
+      reportedHeights.push(height);
+    });
+
+    try {
+      const baseTime = 1_700_000_000_000;
+      const bots: readonly WorldBot[] = [
+        makeWorldBot({ id: "bot-w", name: "Worker", state: "working" }),
+        ...makeCollaboratingPair(),
+        makeWorldBot({ id: "bot-wait", name: "Waiter", state: "waiting" }),
+        makeWorldBot({ id: "bot-idle", name: "Idler", state: "idle" }),
+        makeWorldBot({ id: "bot-off", name: "Sleeper", state: "off" }),
+      ];
+
+      // 1. Wide (1440x900) and medium (1024x640): full-width bottom bar, 1 legend row, top-left box gone.
+      for (const size of [
+        { width: 1440, height: 900 },
+        { width: 1024, height: 640 },
+      ] as const) {
+        renderer.resize(size.width, size.height);
+        renderer.render(makeSnapshot(bots, baseTime), baseTime + 4_000);
+
+        const { root, hudPanel, hudTitle, hudUpdatedText, hudLegendRowsLayer } =
+          inspectHudNodes(stage);
+        const footerHeight = renderer.getFooterHeight();
+        const footerTop = size.height - footerHeight;
+        const panelBounds = hudPanel.getLocalBounds();
+
+        expect(footerHeight).toBeGreaterThan(0);
+        expect(panelBounds.minX).toBe(0);
+        expect(panelBounds.maxX).toBe(size.width);
+        expect(panelBounds.minY).toBe(footerTop);
+        expect(panelBounds.maxY).toBe(size.height);
+
+        // Top-left HUD box is gone: title, updated line, and all legend entries sit inside the bottom footer.
+        expect(hudTitle.text).toBe("BOT WORLD");
+        expect(hudTitle.position.y).toBeGreaterThanOrEqual(footerTop);
+        expect(hudTitle.position.y).toBeLessThan(size.height);
+        expect(hudUpdatedText.text).toBe("updated 4s ago");
+        expect(hudUpdatedText.position.y).toBeGreaterThanOrEqual(footerTop);
+        expect(hudUpdatedText.position.y).toBeLessThan(size.height);
+
+        expect(hudLegendRowsLayer.children).toHaveLength(LEGEND_ORDER.length);
+        const rowYs = new Set<number>();
+        const editButtonReserveLeft = size.width - 116;
+        for (let i = 0; i < LEGEND_ORDER.length; i += 1) {
+          const rowContainer = hudLegendRowsLayer.children[i];
+          const row = inspectLegendRow(rowContainer);
+          const key = LEGEND_ORDER[i];
+          if (!(rowContainer instanceof Container) || key === undefined) {
+            throw new Error("Expected legend entry");
+          }
+          expect(row.labelText.text).toContain(STATE_LABELS[key]);
+          expect(rowContainer.position.y).toBeGreaterThanOrEqual(footerTop);
+          expect(rowContainer.position.y).toBeLessThan(size.height);
+          const rightEdge =
+            rowContainer.position.x +
+            row.labelText.position.x +
+            estimateTextWidth(row.labelText.text, 12);
+          expect(rightEdge).toBeLessThanOrEqual(editButtonReserveLeft);
+          rowYs.add(rowContainer.position.y);
+        }
+        // Fits on a single row at 1440 and 1024 px widths.
+        expect(rowYs.size).toBe(1);
+
+        // Hit area covers the map viewport strictly above the footer.
+        expect(root.hitArea).toBeInstanceOf(Rectangle);
+        if (root.hitArea instanceof Rectangle) {
+          expect(root.hitArea.x).toBe(0);
+          expect(root.hitArea.y).toBe(0);
+          expect(root.hitArea.width).toBe(size.width);
+          expect(root.hitArea.height).toBe(size.height - footerHeight);
+        }
+
+        // All four fitted map corners stay strictly above the footer.
+        const proj = renderer.getBaseProjection();
+        for (const corner of [
+          { x: 0, y: 0 },
+          { x: DEFAULT_WORLD_LAYOUT.cols - 1, y: 0 },
+          { x: 0, y: DEFAULT_WORLD_LAYOUT.rows - 1 },
+          { x: DEFAULT_WORLD_LAYOUT.cols - 1, y: DEFAULT_WORLD_LAYOUT.rows - 1 },
+        ] as const) {
+          for (const pt of tileDiamondPoints(corner, proj)) {
+            expect(pt.y).toBeGreaterThanOrEqual(0);
+            expect(pt.y).toBeLessThanOrEqual(footerTop);
+          }
+        }
+      }
+
+      // 2. Narrow window (390x700): legend wraps to multiple rows, footer grows, map viewport shrinks,
+      //    and nothing sits under the right-end Edit map button.
+      const wideFooterHeight = renderer.getFooterHeight();
+      reportedHeights.length = 0;
+      renderer.resize(390, 700);
+      const narrowFooterHeight = renderer.getFooterHeight();
+      expect(narrowFooterHeight).toBeGreaterThan(wideFooterHeight);
+      expect(reportedHeights).toContain(narrowFooterHeight);
+
+      const narrow = inspectHudNodes(stage);
+      const narrowFooterTop = 700 - narrowFooterHeight;
+      const narrowEditReserveLeft = 390 - 116;
+      expect(narrow.hudPanel.getLocalBounds().width).toBe(390);
+      expect(narrow.hudPanel.getLocalBounds().minY).toBe(narrowFooterTop);
+      expect(narrow.hudPanel.getLocalBounds().maxY).toBe(700);
+
+      const narrowRowYs = new Set<number>();
+      for (const child of narrow.hudLegendRowsLayer.children) {
+        const row = inspectLegendRow(child);
+        if (!(child instanceof Container)) {
+          throw new Error("Expected Container");
+        }
+        narrowRowYs.add(child.position.y);
+        expect(child.position.y).toBeGreaterThanOrEqual(narrowFooterTop);
+        expect(child.position.y).toBeLessThan(700);
+        const rightEdge =
+          child.position.x +
+          row.labelText.position.x +
+          estimateTextWidth(row.labelText.text, 12);
+        expect(rightEdge).toBeLessThanOrEqual(narrowEditReserveLeft);
+      }
+      expect(narrowRowYs.size).toBeGreaterThan(1);
+      expect(
+        narrow.hudTitle.position.x + estimateTextWidth(narrow.hudTitle.text, 11, 1.2),
+      ).toBeLessThanOrEqual(narrowEditReserveLeft);
+      expect(narrow.root.hitArea).toBeInstanceOf(Rectangle);
+      if (narrow.root.hitArea instanceof Rectangle) {
+        expect(narrow.root.hitArea.width).toBe(390);
+        expect(narrow.root.hitArea.height).toBe(700 - narrowFooterHeight);
+      }
+      // Whole-map min zoom at 390x700 keeps every corner strictly above the wrapped footer.
+      renderer.zoomAt(0.05, { x: 195, y: 200 });
+      const narrowFitProj = applyCameraToProjection(
+        renderer.getBaseProjection(),
+        renderer.getCamera(),
+      );
+      for (const corner of [
+        { x: 0, y: 0 },
+        { x: DEFAULT_WORLD_LAYOUT.cols - 1, y: 0 },
+        { x: 0, y: DEFAULT_WORLD_LAYOUT.rows - 1 },
+        { x: DEFAULT_WORLD_LAYOUT.cols - 1, y: DEFAULT_WORLD_LAYOUT.rows - 1 },
+      ] as const) {
+        for (const pt of tileDiamondPoints(corner, narrowFitProj)) {
+          expect(pt.x).toBeGreaterThanOrEqual(0);
+          expect(pt.x).toBeLessThanOrEqual(390);
+          expect(pt.y).toBeGreaterThanOrEqual(0);
+          expect(pt.y).toBeLessThanOrEqual(narrowFooterTop);
+        }
+      }
+
+      // 3. Banners sit above the legend inside the footer, grow footerHeight, and shrink back when cleared.
+      renderer.resize(1440, 900);
+      const baseHeight1440 = renderer.getFooterHeight();
+      reportedHeights.length = 0;
+
+      renderer.render(
+        {
+          generatedAt: baseTime,
+          feedStale: true,
+          error: "Feed heartbeat stale",
+          bots,
+          packages: [],
+        },
+        baseTime + 90_000,
+      );
+      const staleHeight1440 = renderer.getFooterHeight();
+      expect(staleHeight1440).toBeGreaterThan(baseHeight1440);
+      expect(reportedHeights[reportedHeights.length - 1]).toBe(staleHeight1440);
+
+      renderer.setTownLoadWarning(true);
+      const bothBannersHeight = renderer.getFooterHeight();
+      expect(bothBannersHeight).toBeGreaterThan(staleHeight1440);
+      expect(reportedHeights[reportedHeights.length - 1]).toBe(bothBannersHeight);
+
+      const withBanners = inspectHudNodes(stage);
+      const staleTitle = findTextChild(withBanners.hudBannerLayer, "FEED STALE — last known state");
+      const townWarnTitle = findTextChild(withBanners.hudBannerLayer, "SAVED TOWN NOT LOADED");
+      const firstLegendRow = withBanners.hudLegendRowsLayer.children[0];
+      if (!(firstLegendRow instanceof Container)) {
+        throw new Error("Expected legend row Container");
+      }
+      // Both banners sit inside the footer and strictly above the legend row.
+      expect(staleTitle.position.y).toBeGreaterThanOrEqual(900 - bothBannersHeight);
+      expect(townWarnTitle.position.y).toBeGreaterThan(staleTitle.position.y);
+      expect(townWarnTitle.position.y).toBeLessThan(firstLegendRow.position.y);
+      expect(withBanners.root.hitArea).toBeInstanceOf(Rectangle);
+      if (withBanners.root.hitArea instanceof Rectangle) {
+        expect(withBanners.root.hitArea.height).toBe(900 - bothBannersHeight);
+      }
+
+      // Clearing both banners restores exact base footer height and map viewport height.
+      renderer.setTownLoadWarning(false);
+      renderer.render(makeSnapshot(bots, baseTime + 100_000), baseTime + 100_000);
+      expect(renderer.getFooterHeight()).toBe(baseHeight1440);
+      if (withBanners.root.hitArea instanceof Rectangle) {
+        expect(withBanners.root.hitArea.height).toBe(900 - baseHeight1440);
+      }
+    } finally {
+      renderer.destroy();
+    }
+  });
+
+  it("clamps Usage Vault tooltip and edit-ghost reason strictly above the footer and ignores footer pointer/wheel interaction", () => {
+    const spec = placeRoom(expandTown(DEFAULT_TOWN_SPEC(), "S", 8), "usage-vault", 10, 26);
+    const map = compileTownSpec(spec);
+    const layout = createWorldLayoutFromTownMap(map);
+    const stage = new Container();
+    const renderer = new WorldRenderer(stage, layout);
+
+    try {
+      renderer.resize(1024, 640);
+      const now = 1_760_000_000_000;
+      renderer.render(
+        {
+          generatedAt: now,
+          feedStale: true,
+          error: "Stale while checking popup clamp",
+          bots: [],
+          packages: [],
+          usage: {
+            percentUsed: 0.55,
+            nextResetMs: now + 3 * 60 * 60 * 1000,
+          },
+        },
+        now,
+      );
+
+      const footerHeight = renderer.getFooterHeight();
+      const mapHeight = 640 - footerHeight;
+      const { root, signLayer } = getWorldLayers(stage);
+      const boundary = new EventBoundary(root);
+
+      // Wheel zoom over the footer bar is ignored.
+      const camBefore = renderer.getCamera();
+      renderer.zoomAt(2, { x: 512, y: mapHeight + 10 });
+      expect(renderer.getCamera()).toEqual(camBefore);
+
+      // Hover the Usage Vault near the bottom of the map -> tooltip stays strictly above mapHeight.
+      const vaultScreen = worldToScreen(
+        tileToScreen({ x: 11, y: 27 }, renderer.getBaseProjection()),
+        renderer.getCamera(),
+      );
+      root.emit("pointermove", makePointerEvent(boundary, vaultScreen.x, vaultScreen.y));
+      const tooltipLayer = root.children.find((c) => c.label === "usage-tooltip");
+      const tooltipBg =
+        tooltipLayer instanceof Container
+          ? tooltipLayer.children.find((c) => c.label === "usage-tooltip-bg")
+          : undefined;
+      if (!(tooltipLayer instanceof Container) || !(tooltipBg instanceof Graphics)) {
+        throw new Error("Expected usage tooltip nodes");
+      }
+      expect(tooltipLayer.visible).toBe(true);
+      expect(signLayer.children).toHaveLength(1);
+      expect(tooltipBg.getLocalBounds().maxY).toBeLessThanOrEqual(mapHeight);
+
+      // Moving pointer into the footer hides both hover sign and Usage Vault tooltip.
+      root.emit("pointermove", makePointerEvent(boundary, 200, mapHeight + 5));
+      expect(tooltipLayer.visible).toBe(false);
+      expect(signLayer.children).toHaveLength(0);
+
+      // Edit-ghost invalid reason near the bottom of the map clamps strictly above mapHeight.
+      renderer.setEditMode(true);
+      renderer.setEditGhost({
+        rect: { x: 10, y: 26, width: 3, height: 3 },
+        valid: false,
+        reason: "Cannot place this room on top of the Usage Vault near the bottom edge",
+      });
+      const editOverlay = root.children.find((c) => c.label === "edit-overlay-layer");
+      const reasonLayer =
+        editOverlay instanceof Container
+          ? editOverlay.children.find((c) => c.label === "edit-reason")
+          : undefined;
+      const reasonBg =
+        reasonLayer instanceof Container
+          ? reasonLayer.children.find((c) => c.label === "edit-reason-bg")
+          : undefined;
+      if (!(reasonLayer instanceof Container) || !(reasonBg instanceof Graphics)) {
+        throw new Error("Expected edit reason pill nodes");
+      }
+      expect(reasonLayer.visible).toBe(true);
+      expect(reasonBg.getLocalBounds().maxY).toBeLessThanOrEqual(mapHeight);
+    } finally {
+      renderer.destroy();
+    }
+  });
+
+  it("publishes footer height changes from DynamicWorldRenderer across resizes, banners, and spec swaps", () => {
+    const stage = new Container();
+    const dynamicRenderer = new DynamicWorldRenderer(stage);
+    const changes: number[] = [];
+
+    try {
+      dynamicRenderer.resize(1440, 900);
+      const initialHeight = dynamicRenderer.getFooterHeight();
+      expect(initialHeight).toBeGreaterThan(0);
+
+      dynamicRenderer.setOnFooterHeightChange((height) => {
+        changes.push(height);
+      });
+
+      const baseTime = 1_700_000_000_000;
+      const bots: readonly WorldBot[] = [
+        makeWorldBot({ id: "bot-1", name: "Bot 1", state: "idle" }),
+        makeWorldBot({ id: "bot-2", name: "Bot 2", state: "working" }),
+      ];
+      dynamicRenderer.render(makeSnapshot(bots, baseTime), baseTime);
+      expect(changes).toHaveLength(0);
+
+      // Narrow resize wraps the footer and notifies the listener once.
+      dynamicRenderer.resize(390, 700);
+      const narrowHeight = dynamicRenderer.getFooterHeight();
+      expect(narrowHeight).toBeGreaterThan(initialHeight);
+      expect(changes).toEqual([narrowHeight]);
+
+      // Town-load warning adds a banner row and notifies again.
+      dynamicRenderer.setTownLoadWarning(true);
+      const narrowWithBanner = dynamicRenderer.getFooterHeight();
+      expect(narrowWithBanner).toBeGreaterThan(narrowHeight);
+      expect(changes).toEqual([narrowHeight, narrowWithBanner]);
+
+      // Spec swap preserves the footer height without spurious duplicate notifications.
+      dynamicRenderer.setTownSpec(placeRoom(DEFAULT_TOWN_SPEC(), "library", 1, 17));
+      expect(dynamicRenderer.getFooterHeight()).toBe(narrowWithBanner);
+      expect(changes).toEqual([narrowHeight, narrowWithBanner]);
+
+      // Resizing back to 1440x900 and clearing warning restores the initial single-row height.
+      dynamicRenderer.resize(1440, 900);
+      dynamicRenderer.setTownLoadWarning(false);
+      expect(dynamicRenderer.getFooterHeight()).toBe(initialHeight);
+      expect(changes[changes.length - 1]).toBe(initialHeight);
+    } finally {
+      dynamicRenderer.destroy();
     }
   });
 });

@@ -49,7 +49,7 @@ const EXPECTED_DEFAULT_FLOOR_ASCII: readonly string[] = [
 ];
 
 describe("DEFAULT_TOWN_MAP", () => {
-  it("builds the fixed 24x24 square default with office, park, café, one unassigned home plot, connecting paths off the 7x7 reserve, and default park/street outdoor decor", () => {
+  it("builds the fixed 24x24 square Schema 4 default with office, park, café, one home region, connecting paths, and default park/street outdoor decor", () => {
     expect(DEFAULT_TOWN_MAP.cols).toBe(24);
     expect(DEFAULT_TOWN_MAP.rows).toBe(24);
     expect(DEFAULT_TOWN_MAP.floorAscii).toEqual(EXPECTED_DEFAULT_FLOOR_ASCII);
@@ -69,18 +69,6 @@ describe("DEFAULT_TOWN_MAP", () => {
     expect(floorAt(DEFAULT_TOWN_MAP, { x: 1, y: 11 })).toBe("cafe-tile");
     expect(floorAt(DEFAULT_TOWN_MAP, { x: 12, y: 11 })).toBe("kitchen-tile");
     expect(floorAt(DEFAULT_TOWN_MAP, { x: 13, y: 11 })).toBe("house-wood");
-
-    // 7x7 home reserve (x12..18, y11..17) has no path tiles; outer 8x8 yard is grass.
-    const plot = DEFAULT_TOWN_MAP.homePlots[0];
-    expect(plot).toBeDefined();
-    if (plot !== undefined) {
-      for (const tile of rectTiles(plot.maxHouseRect)) {
-        expect(floorAt(DEFAULT_TOWN_MAP, tile)).not.toBe("path");
-      }
-      expect(
-        floorAt(DEFAULT_TOWN_MAP, { x: plot.plotRect.x + 7, y: plot.plotRect.y + 7 }),
-      ).toBe("grass");
-    }
 
     // Default outdoor decor: 10 park trees, 4 park flower-beds, 10 street trees, and no lamp-posts.
     const defaultDecor = DEFAULT_TOWN_MAP.furniture.filter(
@@ -122,45 +110,36 @@ describe("DEFAULT_TOWN_MAP", () => {
     expect(floorAt(DEFAULT_TOWN_MAP, { x: 0, y: 24 })).toBeNull();
   });
 
-  it("defines only the office, café, and one home building with its 8x8 plot / 7x7 reserve", () => {
-    const office = DEFAULT_TOWN_MAP.buildings.find((b) => b.kind === "office");
-    const houses = DEFAULT_TOWN_MAP.buildings.filter((b) => b.kind === "house");
-    const cafe = DEFAULT_TOWN_MAP.buildings.find((b) => b.kind === "cafe");
-
-    expect(DEFAULT_TOWN_MAP.buildings).toHaveLength(3);
-    expect(office).toEqual({
-      id: "office-desks",
-      kind: "office",
-      label: "Office",
-      rect: { x: 1, y: 1, width: 9, height: 7 },
-      wallEdges: ["north", "west"],
-    });
-    expect(cafe).toEqual({
-      id: "cafe",
-      kind: "cafe",
-      label: "Café",
-      rect: { x: 1, y: 11, width: 5, height: 5 },
-      wallEdges: ["north", "west"],
-    });
-    expect(houses).toHaveLength(1);
-    expect(houses[0]).toEqual({
-      id: "home-1",
-      kind: "house",
-      label: "Home 1",
-      rect: { x: 12, y: 11, width: 5, height: 5 },
-      wallEdges: ["north", "west"],
-    });
-    expect(DEFAULT_TOWN_MAP.homePlots).toEqual([
+  it("defines the Schema 4 default regions, auto-wall shells, and doors for office, park, café, and home without home stage or 7x7 reserve", () => {
+    expect(DEFAULT_TOWN_MAP.regions).toEqual([
+      {
+        id: "office-desks",
+        label: "Office",
+        rect: { x: 1, y: 1, width: 9, height: 7 },
+        roomType: "office-desks",
+      },
+      {
+        id: "park",
+        label: "Park",
+        rect: { x: 12, y: 1, width: 11, height: 8 },
+        roomType: "park",
+      },
+      {
+        id: "cafe",
+        label: "Café",
+        rect: { x: 1, y: 11, width: 5, height: 5 },
+        roomType: "cafe",
+      },
       {
         id: "home-1",
         label: "Home 1",
-        row: 0,
-        col: 0,
-        plotRect: { x: 12, y: 11, width: 8, height: 8 },
-        maxHouseRect: { x: 12, y: 11, width: 7, height: 7 },
-        houseRect: { x: 12, y: 11, width: 5, height: 5 },
+        rect: { x: 12, y: 11, width: 5, height: 5 },
+        roomType: "home",
       },
     ]);
+    expect(DEFAULT_TOWN_MAP.wallSegments?.length ?? 0).toBeGreaterThan(0);
+    expect(DEFAULT_TOWN_MAP.doors?.length ?? 0).toBeGreaterThan(0);
+    expect("homePlots" in DEFAULT_TOWN_MAP).toBe(false);
     expect(roomRectsOfType(DEFAULT_TOWN_MAP, "park")).toEqual([
       { x: 12, y: 1, width: 11, height: 8 },
     ]);
@@ -259,31 +238,21 @@ describe("DEFAULT_TOWN_MAP", () => {
     }
   });
 
-  it("defines 1 bedside for the default house, linked to its owning house with a bed at +x", () => {
-    const houses = DEFAULT_TOWN_MAP.buildings.filter((b) => b.kind === "house");
-    const houseById = new Map(houses.map((house) => [house.id, house]));
-    const bedsides = DEFAULT_TOWN_MAP.slots.filter((slot) => slot.kind === "bedside");
-    const bedTiles = new Set(
-      DEFAULT_TOWN_MAP.furniture
-        .filter((item) => item.kind === "bed")
-        .flatMap(furnitureFootprintTiles)
-        .map(tileKey),
+  it("defines 1 bedside for the default house, linked to its owning bed item with the bed at +x", () => {
+    const homeRegions = (DEFAULT_TOWN_MAP.regions ?? []).filter(
+      (region) => region.roomType === "home",
     );
+    const bedsides = DEFAULT_TOWN_MAP.slots.filter((slot) => slot.kind === "bedside");
+    const beds = DEFAULT_TOWN_MAP.furniture.filter((item) => item.kind === "bed");
+    const bedTiles = new Set(beds.flatMap(furnitureFootprintTiles).map(tileKey));
 
+    expect(homeRegions).toHaveLength(1);
+    expect(beds).toHaveLength(1);
     expect(bedsides).toHaveLength(1);
-    const countByHouse = new Map<string, number>();
     for (const bedside of bedsides) {
-      const house = houseById.get(bedside.houseId);
-      expect(house).toBeDefined();
-      if (house !== undefined) {
-        expect(isTileInRect(bedside.tile, house.rect)).toBe(true);
-      }
+      expect(homeRegions.some((region) => isTileInRect(bedside.tile, region.rect))).toBe(true);
+      expect(bedside.itemId).toBe(beds[0]?.id);
       expect(bedTiles.has(tileKey({ x: bedside.tile.x + 1, y: bedside.tile.y }))).toBe(true);
-      countByHouse.set(bedside.houseId, (countByHouse.get(bedside.houseId) ?? 0) + 1);
-    }
-
-    for (const house of houses) {
-      expect(countByHouse.get(house.id)).toBe(1);
     }
   });
 
@@ -384,7 +353,7 @@ describe("DEFAULT_TOWN_MAP", () => {
         roomType: "cafe" as const,
         hasWalls: true,
         slotKind: "cafe-seat" as const,
-        furnitureKinds: ["cafe-counter", "cafe-table"] as const,
+        furnitureKinds: ["cafe-counter", "snack-counter", "food-counter", "cafe-table"] as const,
       },
       {
         roomType: "review-desk" as const,
@@ -396,7 +365,7 @@ describe("DEFAULT_TOWN_MAP", () => {
         roomType: "library" as const,
         hasWalls: true,
         slotKind: "library-seat" as const,
-        furnitureKinds: ["bookshelf", "reading-table"] as const,
+        furnitureKinds: ["bookshelf", "reading-chair"] as const,
       },
       {
         roomType: "clock-tower" as const,
@@ -448,6 +417,12 @@ describe("DEFAULT_TOWN_MAP", () => {
           .flatMap(furnitureFootprintTiles)
           .map(tileKey),
       );
+      const bookshelfTileKeys = new Set(
+        buildingFurniture
+          .filter((item) => item.kind === "bookshelf")
+          .flatMap(furnitureFootprintTiles)
+          .map(tileKey),
+      );
       const buildingSlots = FULL_CATALOG_TOWN_MAP.slots.filter((slot) => slot.kind === check.slotKind);
       expect(buildingSlots.length).toBeGreaterThanOrEqual(6);
 
@@ -469,6 +444,12 @@ describe("DEFAULT_TOWN_MAP", () => {
           expect(
             counterTileKeys.has(tileKey(facedTile)),
             `Post-office queue slot "${slot.id}" must face a sorting-counter tile`,
+          ).toBe(true);
+        }
+        if (check.roomType === "library") {
+          expect(
+            bookshelfTileKeys.has(tileKey(facedTile)),
+            `Library research slot "${slot.id}" must face a bookshelf tile`,
           ).toBe(true);
         }
       }

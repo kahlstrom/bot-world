@@ -1,0 +1,10414 @@
+{
+  "schemaVersion": 4,
+  "spec": {
+    "cols": 64,
+    "rows": 64,
+    "floors": [
+      {
+        "x": 18,
+        "y": 4,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 19,
+        "y": 4,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 20,
+        "y": 4,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 21,
+        "y": 4,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 22,
+        "y": 4,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 23,
+        "y": 4,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 24,
+        "y": 4,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 25,
+        "y": 4,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 26,
+        "y": 4,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 27,
+        "y": 4,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 28,
+        "y": 4,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 29,
+        "y": 4,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 30,
+        "y": 4,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 31,
+        "y": 4,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 32,
+        "y": 4,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 33,
+        "y": 4,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 34,
+        "y": 4,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 35,
+        "y": 4,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 36,
+        "y": 4,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 37,
+        "y": 4,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 38,
+        "y": 4,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 39,
+        "y": 4,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 40,
+        "y": 4,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 41,
+        "y": 4,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 42,
+        "y": 4,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 43,
+        "y": 4,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 18,
+        "y": 5,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 19,
+        "y": 5,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 20,
+        "y": 5,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 21,
+        "y": 5,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 22,
+        "y": 5,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 23,
+        "y": 5,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 24,
+        "y": 5,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 25,
+        "y": 5,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 26,
+        "y": 5,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 27,
+        "y": 5,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 28,
+        "y": 5,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 29,
+        "y": 5,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 30,
+        "y": 5,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 31,
+        "y": 5,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 32,
+        "y": 5,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 33,
+        "y": 5,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 34,
+        "y": 5,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 35,
+        "y": 5,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 36,
+        "y": 5,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 37,
+        "y": 5,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 38,
+        "y": 5,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 39,
+        "y": 5,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 40,
+        "y": 5,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 41,
+        "y": 5,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 42,
+        "y": 5,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 43,
+        "y": 5,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 18,
+        "y": 6,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 19,
+        "y": 6,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 20,
+        "y": 6,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 21,
+        "y": 6,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 22,
+        "y": 6,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 23,
+        "y": 6,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 24,
+        "y": 6,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 25,
+        "y": 6,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 26,
+        "y": 6,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 27,
+        "y": 6,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 28,
+        "y": 6,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 29,
+        "y": 6,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 30,
+        "y": 6,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 31,
+        "y": 6,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 32,
+        "y": 6,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 33,
+        "y": 6,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 34,
+        "y": 6,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 35,
+        "y": 6,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 36,
+        "y": 6,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 37,
+        "y": 6,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 38,
+        "y": 6,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 39,
+        "y": 6,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 40,
+        "y": 6,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 41,
+        "y": 6,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 42,
+        "y": 6,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 43,
+        "y": 6,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 18,
+        "y": 7,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 19,
+        "y": 7,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 20,
+        "y": 7,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 21,
+        "y": 7,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 22,
+        "y": 7,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 23,
+        "y": 7,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 24,
+        "y": 7,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 25,
+        "y": 7,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 26,
+        "y": 7,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 27,
+        "y": 7,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 28,
+        "y": 7,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 29,
+        "y": 7,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 30,
+        "y": 7,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 31,
+        "y": 7,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 32,
+        "y": 7,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 33,
+        "y": 7,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 34,
+        "y": 7,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 35,
+        "y": 7,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 36,
+        "y": 7,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 37,
+        "y": 7,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 38,
+        "y": 7,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 39,
+        "y": 7,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 40,
+        "y": 7,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 41,
+        "y": 7,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 42,
+        "y": 7,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 43,
+        "y": 7,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 18,
+        "y": 8,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 19,
+        "y": 8,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 20,
+        "y": 8,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 21,
+        "y": 8,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 22,
+        "y": 8,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 23,
+        "y": 8,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 24,
+        "y": 8,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 25,
+        "y": 8,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 26,
+        "y": 8,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 27,
+        "y": 8,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 28,
+        "y": 8,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 29,
+        "y": 8,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 30,
+        "y": 8,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 31,
+        "y": 8,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 32,
+        "y": 8,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 33,
+        "y": 8,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 34,
+        "y": 8,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 35,
+        "y": 8,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 36,
+        "y": 8,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 37,
+        "y": 8,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 38,
+        "y": 8,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 39,
+        "y": 8,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 40,
+        "y": 8,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 41,
+        "y": 8,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 42,
+        "y": 8,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 43,
+        "y": 8,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 18,
+        "y": 9,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 19,
+        "y": 9,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 20,
+        "y": 9,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 21,
+        "y": 9,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 22,
+        "y": 9,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 23,
+        "y": 9,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 24,
+        "y": 9,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 25,
+        "y": 9,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 26,
+        "y": 9,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 27,
+        "y": 9,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 28,
+        "y": 9,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 29,
+        "y": 9,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 30,
+        "y": 9,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 31,
+        "y": 9,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 32,
+        "y": 9,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 33,
+        "y": 9,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 34,
+        "y": 9,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 35,
+        "y": 9,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 36,
+        "y": 9,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 37,
+        "y": 9,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 38,
+        "y": 9,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 18,
+        "y": 10,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 19,
+        "y": 10,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 20,
+        "y": 10,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 21,
+        "y": 10,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 22,
+        "y": 10,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 23,
+        "y": 10,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 24,
+        "y": 10,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 25,
+        "y": 10,
+        "kind": "ceo-carpet"
+      },
+      {
+        "x": 26,
+        "y": 10,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 27,
+        "y": 10,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 28,
+        "y": 10,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 29,
+        "y": 10,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 30,
+        "y": 10,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 31,
+        "y": 10,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 32,
+        "y": 10,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 33,
+        "y": 10,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 34,
+        "y": 10,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 35,
+        "y": 10,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 36,
+        "y": 10,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 37,
+        "y": 10,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 38,
+        "y": 10,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 26,
+        "y": 11,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 27,
+        "y": 11,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 28,
+        "y": 11,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 29,
+        "y": 11,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 30,
+        "y": 11,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 31,
+        "y": 11,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 32,
+        "y": 11,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 33,
+        "y": 11,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 34,
+        "y": 11,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 35,
+        "y": 11,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 36,
+        "y": 11,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 37,
+        "y": 11,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 38,
+        "y": 11,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 26,
+        "y": 12,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 27,
+        "y": 12,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 28,
+        "y": 12,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 29,
+        "y": 12,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 30,
+        "y": 12,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 31,
+        "y": 12,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 32,
+        "y": 12,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 33,
+        "y": 12,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 34,
+        "y": 12,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 35,
+        "y": 12,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 36,
+        "y": 12,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 37,
+        "y": 12,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 38,
+        "y": 12,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 26,
+        "y": 13,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 27,
+        "y": 13,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 28,
+        "y": 13,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 29,
+        "y": 13,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 30,
+        "y": 13,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 31,
+        "y": 13,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 32,
+        "y": 13,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 33,
+        "y": 13,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 34,
+        "y": 13,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 35,
+        "y": 13,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 36,
+        "y": 13,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 37,
+        "y": 13,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 38,
+        "y": 13,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 26,
+        "y": 14,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 27,
+        "y": 14,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 28,
+        "y": 14,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 29,
+        "y": 14,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 30,
+        "y": 14,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 31,
+        "y": 14,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 32,
+        "y": 14,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 33,
+        "y": 14,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 34,
+        "y": 14,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 35,
+        "y": 14,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 36,
+        "y": 14,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 37,
+        "y": 14,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 38,
+        "y": 14,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 41,
+        "y": 14,
+        "kind": "library-wood"
+      },
+      {
+        "x": 42,
+        "y": 14,
+        "kind": "library-wood"
+      },
+      {
+        "x": 43,
+        "y": 14,
+        "kind": "library-wood"
+      },
+      {
+        "x": 44,
+        "y": 14,
+        "kind": "library-wood"
+      },
+      {
+        "x": 45,
+        "y": 14,
+        "kind": "library-wood"
+      },
+      {
+        "x": 46,
+        "y": 14,
+        "kind": "library-wood"
+      },
+      {
+        "x": 47,
+        "y": 14,
+        "kind": "library-wood"
+      },
+      {
+        "x": 48,
+        "y": 14,
+        "kind": "library-wood"
+      },
+      {
+        "x": 49,
+        "y": 14,
+        "kind": "library-wood"
+      },
+      {
+        "x": 50,
+        "y": 14,
+        "kind": "library-wood"
+      },
+      {
+        "x": 26,
+        "y": 15,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 27,
+        "y": 15,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 28,
+        "y": 15,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 29,
+        "y": 15,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 30,
+        "y": 15,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 31,
+        "y": 15,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 32,
+        "y": 15,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 33,
+        "y": 15,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 34,
+        "y": 15,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 35,
+        "y": 15,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 36,
+        "y": 15,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 37,
+        "y": 15,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 38,
+        "y": 15,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 41,
+        "y": 15,
+        "kind": "library-wood"
+      },
+      {
+        "x": 42,
+        "y": 15,
+        "kind": "library-wood"
+      },
+      {
+        "x": 43,
+        "y": 15,
+        "kind": "library-wood"
+      },
+      {
+        "x": 44,
+        "y": 15,
+        "kind": "library-wood"
+      },
+      {
+        "x": 45,
+        "y": 15,
+        "kind": "library-wood"
+      },
+      {
+        "x": 46,
+        "y": 15,
+        "kind": "library-wood"
+      },
+      {
+        "x": 47,
+        "y": 15,
+        "kind": "library-wood"
+      },
+      {
+        "x": 48,
+        "y": 15,
+        "kind": "library-wood"
+      },
+      {
+        "x": 49,
+        "y": 15,
+        "kind": "library-wood"
+      },
+      {
+        "x": 50,
+        "y": 15,
+        "kind": "library-wood"
+      },
+      {
+        "x": 26,
+        "y": 16,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 27,
+        "y": 16,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 28,
+        "y": 16,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 29,
+        "y": 16,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 30,
+        "y": 16,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 31,
+        "y": 16,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 32,
+        "y": 16,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 33,
+        "y": 16,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 34,
+        "y": 16,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 35,
+        "y": 16,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 36,
+        "y": 16,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 37,
+        "y": 16,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 38,
+        "y": 16,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 41,
+        "y": 16,
+        "kind": "library-wood"
+      },
+      {
+        "x": 42,
+        "y": 16,
+        "kind": "library-wood"
+      },
+      {
+        "x": 43,
+        "y": 16,
+        "kind": "library-wood"
+      },
+      {
+        "x": 44,
+        "y": 16,
+        "kind": "library-wood"
+      },
+      {
+        "x": 45,
+        "y": 16,
+        "kind": "library-wood"
+      },
+      {
+        "x": 46,
+        "y": 16,
+        "kind": "library-wood"
+      },
+      {
+        "x": 47,
+        "y": 16,
+        "kind": "library-wood"
+      },
+      {
+        "x": 48,
+        "y": 16,
+        "kind": "library-wood"
+      },
+      {
+        "x": 49,
+        "y": 16,
+        "kind": "library-wood"
+      },
+      {
+        "x": 50,
+        "y": 16,
+        "kind": "library-wood"
+      },
+      {
+        "x": 26,
+        "y": 17,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 27,
+        "y": 17,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 28,
+        "y": 17,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 29,
+        "y": 17,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 30,
+        "y": 17,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 31,
+        "y": 17,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 32,
+        "y": 17,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 33,
+        "y": 17,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 34,
+        "y": 17,
+        "kind": "office-carpet"
+      },
+      {
+        "x": 35,
+        "y": 17,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 36,
+        "y": 17,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 37,
+        "y": 17,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 38,
+        "y": 17,
+        "kind": "meeting-wood"
+      },
+      {
+        "x": 41,
+        "y": 17,
+        "kind": "library-wood"
+      },
+      {
+        "x": 42,
+        "y": 17,
+        "kind": "library-wood"
+      },
+      {
+        "x": 43,
+        "y": 17,
+        "kind": "library-wood"
+      },
+      {
+        "x": 44,
+        "y": 17,
+        "kind": "library-wood"
+      },
+      {
+        "x": 45,
+        "y": 17,
+        "kind": "library-wood"
+      },
+      {
+        "x": 46,
+        "y": 17,
+        "kind": "library-wood"
+      },
+      {
+        "x": 47,
+        "y": 17,
+        "kind": "library-wood"
+      },
+      {
+        "x": 48,
+        "y": 17,
+        "kind": "library-wood"
+      },
+      {
+        "x": 49,
+        "y": 17,
+        "kind": "library-wood"
+      },
+      {
+        "x": 50,
+        "y": 17,
+        "kind": "library-wood"
+      },
+      {
+        "x": 1,
+        "y": 18,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 2,
+        "y": 18,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 18,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 18,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 18,
+        "kind": "house-wood"
+      },
+      {
+        "x": 30,
+        "y": 18,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 18,
+        "kind": "path"
+      },
+      {
+        "x": 41,
+        "y": 18,
+        "kind": "library-wood"
+      },
+      {
+        "x": 42,
+        "y": 18,
+        "kind": "library-wood"
+      },
+      {
+        "x": 43,
+        "y": 18,
+        "kind": "library-wood"
+      },
+      {
+        "x": 44,
+        "y": 18,
+        "kind": "library-wood"
+      },
+      {
+        "x": 45,
+        "y": 18,
+        "kind": "library-wood"
+      },
+      {
+        "x": 46,
+        "y": 18,
+        "kind": "library-wood"
+      },
+      {
+        "x": 47,
+        "y": 18,
+        "kind": "library-wood"
+      },
+      {
+        "x": 48,
+        "y": 18,
+        "kind": "library-wood"
+      },
+      {
+        "x": 49,
+        "y": 18,
+        "kind": "library-wood"
+      },
+      {
+        "x": 50,
+        "y": 18,
+        "kind": "library-wood"
+      },
+      {
+        "x": 1,
+        "y": 19,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 2,
+        "y": 19,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 19,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 19,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 19,
+        "kind": "house-wood"
+      },
+      {
+        "x": 30,
+        "y": 19,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 19,
+        "kind": "path"
+      },
+      {
+        "x": 1,
+        "y": 20,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 2,
+        "y": 20,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 20,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 20,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 20,
+        "kind": "house-wood"
+      },
+      {
+        "x": 19,
+        "y": 20,
+        "kind": "vault-stone"
+      },
+      {
+        "x": 20,
+        "y": 20,
+        "kind": "vault-stone"
+      },
+      {
+        "x": 21,
+        "y": 20,
+        "kind": "vault-stone"
+      },
+      {
+        "x": 22,
+        "y": 20,
+        "kind": "vault-stone"
+      },
+      {
+        "x": 29,
+        "y": 20,
+        "kind": "plaza"
+      },
+      {
+        "x": 30,
+        "y": 20,
+        "kind": "plaza"
+      },
+      {
+        "x": 31,
+        "y": 20,
+        "kind": "plaza"
+      },
+      {
+        "x": 32,
+        "y": 20,
+        "kind": "plaza"
+      },
+      {
+        "x": 1,
+        "y": 21,
+        "kind": "house-wood"
+      },
+      {
+        "x": 2,
+        "y": 21,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 21,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 21,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 21,
+        "kind": "house-wood"
+      },
+      {
+        "x": 19,
+        "y": 21,
+        "kind": "vault-stone"
+      },
+      {
+        "x": 20,
+        "y": 21,
+        "kind": "vault-stone"
+      },
+      {
+        "x": 21,
+        "y": 21,
+        "kind": "vault-stone"
+      },
+      {
+        "x": 22,
+        "y": 21,
+        "kind": "vault-stone"
+      },
+      {
+        "x": 23,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 24,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 25,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 26,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 27,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 28,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 29,
+        "y": 21,
+        "kind": "plaza"
+      },
+      {
+        "x": 30,
+        "y": 21,
+        "kind": "plaza"
+      },
+      {
+        "x": 31,
+        "y": 21,
+        "kind": "plaza"
+      },
+      {
+        "x": 32,
+        "y": 21,
+        "kind": "plaza"
+      },
+      {
+        "x": 33,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 35,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 36,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 37,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 38,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 39,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 40,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 41,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 43,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 44,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 45,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 46,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 47,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 48,
+        "y": 21,
+        "kind": "path"
+      },
+      {
+        "x": 1,
+        "y": 22,
+        "kind": "house-wood"
+      },
+      {
+        "x": 2,
+        "y": 22,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 22,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 22,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 22,
+        "kind": "house-wood"
+      },
+      {
+        "x": 19,
+        "y": 22,
+        "kind": "vault-stone"
+      },
+      {
+        "x": 20,
+        "y": 22,
+        "kind": "vault-stone"
+      },
+      {
+        "x": 21,
+        "y": 22,
+        "kind": "vault-stone"
+      },
+      {
+        "x": 22,
+        "y": 22,
+        "kind": "vault-stone"
+      },
+      {
+        "x": 23,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 24,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 25,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 26,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 27,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 28,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 29,
+        "y": 22,
+        "kind": "plaza"
+      },
+      {
+        "x": 30,
+        "y": 22,
+        "kind": "plaza"
+      },
+      {
+        "x": 31,
+        "y": 22,
+        "kind": "plaza"
+      },
+      {
+        "x": 32,
+        "y": 22,
+        "kind": "plaza"
+      },
+      {
+        "x": 33,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 35,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 36,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 37,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 38,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 39,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 40,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 41,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 43,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 44,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 45,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 46,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 47,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 48,
+        "y": 22,
+        "kind": "path"
+      },
+      {
+        "x": 19,
+        "y": 23,
+        "kind": "vault-stone"
+      },
+      {
+        "x": 20,
+        "y": 23,
+        "kind": "vault-stone"
+      },
+      {
+        "x": 21,
+        "y": 23,
+        "kind": "vault-stone"
+      },
+      {
+        "x": 22,
+        "y": 23,
+        "kind": "vault-stone"
+      },
+      {
+        "x": 29,
+        "y": 23,
+        "kind": "plaza"
+      },
+      {
+        "x": 30,
+        "y": 23,
+        "kind": "plaza"
+      },
+      {
+        "x": 31,
+        "y": 23,
+        "kind": "plaza"
+      },
+      {
+        "x": 32,
+        "y": 23,
+        "kind": "plaza"
+      },
+      {
+        "x": 30,
+        "y": 24,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 24,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 25,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 25,
+        "kind": "path"
+      },
+      {
+        "x": 43,
+        "y": 25,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 44,
+        "y": 25,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 45,
+        "y": 25,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 46,
+        "y": 25,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 47,
+        "y": 25,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 1,
+        "y": 26,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 2,
+        "y": 26,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 26,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 26,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 26,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 26,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 13,
+        "y": 26,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 26,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 26,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 26,
+        "kind": "house-wood"
+      },
+      {
+        "x": 27,
+        "y": 26,
+        "kind": "path"
+      },
+      {
+        "x": 28,
+        "y": 26,
+        "kind": "path"
+      },
+      {
+        "x": 29,
+        "y": 26,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 26,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 26,
+        "kind": "path"
+      },
+      {
+        "x": 32,
+        "y": 26,
+        "kind": "path"
+      },
+      {
+        "x": 33,
+        "y": 26,
+        "kind": "path"
+      },
+      {
+        "x": 43,
+        "y": 26,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 44,
+        "y": 26,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 45,
+        "y": 26,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 46,
+        "y": 26,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 47,
+        "y": 26,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 1,
+        "y": 27,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 2,
+        "y": 27,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 27,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 27,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 27,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 27,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 13,
+        "y": 27,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 27,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 27,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 27,
+        "kind": "house-wood"
+      },
+      {
+        "x": 20,
+        "y": 27,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 21,
+        "y": 27,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 22,
+        "y": 27,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 23,
+        "y": 27,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 24,
+        "y": 27,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 27,
+        "y": 27,
+        "kind": "path"
+      },
+      {
+        "x": 33,
+        "y": 27,
+        "kind": "path"
+      },
+      {
+        "x": 36,
+        "y": 27,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 37,
+        "y": 27,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 38,
+        "y": 27,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 39,
+        "y": 27,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 40,
+        "y": 27,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 43,
+        "y": 27,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 44,
+        "y": 27,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 45,
+        "y": 27,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 46,
+        "y": 27,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 47,
+        "y": 27,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 1,
+        "y": 28,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 2,
+        "y": 28,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 28,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 28,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 28,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 28,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 13,
+        "y": 28,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 28,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 28,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 28,
+        "kind": "house-wood"
+      },
+      {
+        "x": 20,
+        "y": 28,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 21,
+        "y": 28,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 22,
+        "y": 28,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 23,
+        "y": 28,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 24,
+        "y": 28,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 27,
+        "y": 28,
+        "kind": "path"
+      },
+      {
+        "x": 33,
+        "y": 28,
+        "kind": "path"
+      },
+      {
+        "x": 36,
+        "y": 28,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 37,
+        "y": 28,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 38,
+        "y": 28,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 39,
+        "y": 28,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 40,
+        "y": 28,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 43,
+        "y": 28,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 44,
+        "y": 28,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 45,
+        "y": 28,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 46,
+        "y": 28,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 47,
+        "y": 28,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 1,
+        "y": 29,
+        "kind": "house-wood"
+      },
+      {
+        "x": 2,
+        "y": 29,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 29,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 29,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 29,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 29,
+        "kind": "house-wood"
+      },
+      {
+        "x": 13,
+        "y": 29,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 29,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 29,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 29,
+        "kind": "house-wood"
+      },
+      {
+        "x": 20,
+        "y": 29,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 21,
+        "y": 29,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 22,
+        "y": 29,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 23,
+        "y": 29,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 24,
+        "y": 29,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 25,
+        "y": 29,
+        "kind": "path"
+      },
+      {
+        "x": 26,
+        "y": 29,
+        "kind": "path"
+      },
+      {
+        "x": 27,
+        "y": 29,
+        "kind": "path"
+      },
+      {
+        "x": 33,
+        "y": 29,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 29,
+        "kind": "path"
+      },
+      {
+        "x": 35,
+        "y": 29,
+        "kind": "path"
+      },
+      {
+        "x": 36,
+        "y": 29,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 37,
+        "y": 29,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 38,
+        "y": 29,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 39,
+        "y": 29,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 40,
+        "y": 29,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 43,
+        "y": 29,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 44,
+        "y": 29,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 45,
+        "y": 29,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 46,
+        "y": 29,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 47,
+        "y": 29,
+        "kind": "gym-mat"
+      },
+      {
+        "x": 1,
+        "y": 30,
+        "kind": "house-wood"
+      },
+      {
+        "x": 2,
+        "y": 30,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 30,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 30,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 30,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 30,
+        "kind": "house-wood"
+      },
+      {
+        "x": 13,
+        "y": 30,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 30,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 30,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 30,
+        "kind": "house-wood"
+      },
+      {
+        "x": 20,
+        "y": 30,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 21,
+        "y": 30,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 22,
+        "y": 30,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 23,
+        "y": 30,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 24,
+        "y": 30,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 27,
+        "y": 30,
+        "kind": "path"
+      },
+      {
+        "x": 33,
+        "y": 30,
+        "kind": "path"
+      },
+      {
+        "x": 36,
+        "y": 30,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 37,
+        "y": 30,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 38,
+        "y": 30,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 39,
+        "y": 30,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 40,
+        "y": 30,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 20,
+        "y": 31,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 21,
+        "y": 31,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 22,
+        "y": 31,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 23,
+        "y": 31,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 24,
+        "y": 31,
+        "kind": "post-office-tile"
+      },
+      {
+        "x": 27,
+        "y": 31,
+        "kind": "path"
+      },
+      {
+        "x": 33,
+        "y": 31,
+        "kind": "path"
+      },
+      {
+        "x": 36,
+        "y": 31,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 37,
+        "y": 31,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 38,
+        "y": 31,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 39,
+        "y": 31,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 40,
+        "y": 31,
+        "kind": "cafe-tile"
+      },
+      {
+        "x": 27,
+        "y": 32,
+        "kind": "path"
+      },
+      {
+        "x": 28,
+        "y": 32,
+        "kind": "path"
+      },
+      {
+        "x": 29,
+        "y": 32,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 32,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 32,
+        "kind": "path"
+      },
+      {
+        "x": 32,
+        "y": 32,
+        "kind": "path"
+      },
+      {
+        "x": 33,
+        "y": 32,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 33,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 33,
+        "kind": "path"
+      },
+      {
+        "x": 1,
+        "y": 34,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 2,
+        "y": 34,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 34,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 34,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 34,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 34,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 13,
+        "y": 34,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 34,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 34,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 34,
+        "kind": "house-wood"
+      },
+      {
+        "x": 30,
+        "y": 34,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 34,
+        "kind": "path"
+      },
+      {
+        "x": 1,
+        "y": 35,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 2,
+        "y": 35,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 35,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 35,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 35,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 35,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 13,
+        "y": 35,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 35,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 35,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 35,
+        "kind": "house-wood"
+      },
+      {
+        "x": 29,
+        "y": 35,
+        "kind": "plaza"
+      },
+      {
+        "x": 30,
+        "y": 35,
+        "kind": "plaza"
+      },
+      {
+        "x": 31,
+        "y": 35,
+        "kind": "plaza"
+      },
+      {
+        "x": 32,
+        "y": 35,
+        "kind": "plaza"
+      },
+      {
+        "x": 1,
+        "y": 36,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 2,
+        "y": 36,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 36,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 36,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 36,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 36,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 13,
+        "y": 36,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 36,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 36,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 36,
+        "kind": "house-wood"
+      },
+      {
+        "x": 23,
+        "y": 36,
+        "kind": "path"
+      },
+      {
+        "x": 24,
+        "y": 36,
+        "kind": "path"
+      },
+      {
+        "x": 25,
+        "y": 36,
+        "kind": "path"
+      },
+      {
+        "x": 26,
+        "y": 36,
+        "kind": "path"
+      },
+      {
+        "x": 27,
+        "y": 36,
+        "kind": "path"
+      },
+      {
+        "x": 28,
+        "y": 36,
+        "kind": "path"
+      },
+      {
+        "x": 29,
+        "y": 36,
+        "kind": "plaza"
+      },
+      {
+        "x": 30,
+        "y": 36,
+        "kind": "plaza"
+      },
+      {
+        "x": 31,
+        "y": 36,
+        "kind": "plaza"
+      },
+      {
+        "x": 32,
+        "y": 36,
+        "kind": "plaza"
+      },
+      {
+        "x": 33,
+        "y": 36,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 36,
+        "kind": "path"
+      },
+      {
+        "x": 35,
+        "y": 36,
+        "kind": "path"
+      },
+      {
+        "x": 36,
+        "y": 36,
+        "kind": "path"
+      },
+      {
+        "x": 37,
+        "y": 36,
+        "kind": "path"
+      },
+      {
+        "x": 1,
+        "y": 37,
+        "kind": "house-wood"
+      },
+      {
+        "x": 2,
+        "y": 37,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 37,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 37,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 37,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 37,
+        "kind": "house-wood"
+      },
+      {
+        "x": 13,
+        "y": 37,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 37,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 37,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 37,
+        "kind": "house-wood"
+      },
+      {
+        "x": 23,
+        "y": 37,
+        "kind": "path"
+      },
+      {
+        "x": 24,
+        "y": 37,
+        "kind": "path"
+      },
+      {
+        "x": 25,
+        "y": 37,
+        "kind": "path"
+      },
+      {
+        "x": 26,
+        "y": 37,
+        "kind": "path"
+      },
+      {
+        "x": 27,
+        "y": 37,
+        "kind": "path"
+      },
+      {
+        "x": 28,
+        "y": 37,
+        "kind": "path"
+      },
+      {
+        "x": 29,
+        "y": 37,
+        "kind": "plaza"
+      },
+      {
+        "x": 30,
+        "y": 37,
+        "kind": "plaza"
+      },
+      {
+        "x": 31,
+        "y": 37,
+        "kind": "plaza"
+      },
+      {
+        "x": 32,
+        "y": 37,
+        "kind": "plaza"
+      },
+      {
+        "x": 33,
+        "y": 37,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 37,
+        "kind": "path"
+      },
+      {
+        "x": 35,
+        "y": 37,
+        "kind": "path"
+      },
+      {
+        "x": 36,
+        "y": 37,
+        "kind": "path"
+      },
+      {
+        "x": 37,
+        "y": 37,
+        "kind": "path"
+      },
+      {
+        "x": 1,
+        "y": 38,
+        "kind": "house-wood"
+      },
+      {
+        "x": 2,
+        "y": 38,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 38,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 38,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 38,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 38,
+        "kind": "house-wood"
+      },
+      {
+        "x": 13,
+        "y": 38,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 38,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 38,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 38,
+        "kind": "house-wood"
+      },
+      {
+        "x": 23,
+        "y": 38,
+        "kind": "path"
+      },
+      {
+        "x": 24,
+        "y": 38,
+        "kind": "path"
+      },
+      {
+        "x": 29,
+        "y": 38,
+        "kind": "plaza"
+      },
+      {
+        "x": 30,
+        "y": 38,
+        "kind": "plaza"
+      },
+      {
+        "x": 31,
+        "y": 38,
+        "kind": "plaza"
+      },
+      {
+        "x": 32,
+        "y": 38,
+        "kind": "plaza"
+      },
+      {
+        "x": 36,
+        "y": 38,
+        "kind": "path"
+      },
+      {
+        "x": 37,
+        "y": 38,
+        "kind": "path"
+      },
+      {
+        "x": 23,
+        "y": 39,
+        "kind": "path"
+      },
+      {
+        "x": 24,
+        "y": 39,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 39,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 39,
+        "kind": "path"
+      },
+      {
+        "x": 36,
+        "y": 39,
+        "kind": "path"
+      },
+      {
+        "x": 37,
+        "y": 39,
+        "kind": "path"
+      },
+      {
+        "x": 23,
+        "y": 40,
+        "kind": "path"
+      },
+      {
+        "x": 24,
+        "y": 40,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 40,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 40,
+        "kind": "path"
+      },
+      {
+        "x": 36,
+        "y": 40,
+        "kind": "path"
+      },
+      {
+        "x": 37,
+        "y": 40,
+        "kind": "path"
+      },
+      {
+        "x": 19,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 21,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 22,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 23,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 24,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 25,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 26,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 27,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 28,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 29,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 32,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 33,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 35,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 36,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 37,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 38,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 39,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 40,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 41,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 41,
+        "kind": "path"
+      },
+      {
+        "x": 19,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 21,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 22,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 23,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 24,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 25,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 26,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 27,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 28,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 29,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 32,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 33,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 35,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 36,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 37,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 38,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 39,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 40,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 41,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 42,
+        "kind": "path"
+      },
+      {
+        "x": 19,
+        "y": 43,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 43,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 43,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 43,
+        "kind": "path"
+      },
+      {
+        "x": 41,
+        "y": 43,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 43,
+        "kind": "path"
+      },
+      {
+        "x": 19,
+        "y": 44,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 44,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 44,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 44,
+        "kind": "path"
+      },
+      {
+        "x": 41,
+        "y": 44,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 44,
+        "kind": "path"
+      },
+      {
+        "x": 49,
+        "y": 44,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 50,
+        "y": 44,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 51,
+        "y": 44,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 52,
+        "y": 44,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 1,
+        "y": 45,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 2,
+        "y": 45,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 45,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 45,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 45,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 45,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 13,
+        "y": 45,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 45,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 45,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 45,
+        "kind": "house-wood"
+      },
+      {
+        "x": 19,
+        "y": 45,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 45,
+        "kind": "path"
+      },
+      {
+        "x": 23,
+        "y": 45,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 24,
+        "y": 45,
+        "kind": "house-wood"
+      },
+      {
+        "x": 25,
+        "y": 45,
+        "kind": "house-wood"
+      },
+      {
+        "x": 26,
+        "y": 45,
+        "kind": "house-wood"
+      },
+      {
+        "x": 27,
+        "y": 45,
+        "kind": "house-wood"
+      },
+      {
+        "x": 30,
+        "y": 45,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 45,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 45,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 35,
+        "y": 45,
+        "kind": "house-wood"
+      },
+      {
+        "x": 36,
+        "y": 45,
+        "kind": "house-wood"
+      },
+      {
+        "x": 37,
+        "y": 45,
+        "kind": "house-wood"
+      },
+      {
+        "x": 38,
+        "y": 45,
+        "kind": "house-wood"
+      },
+      {
+        "x": 41,
+        "y": 45,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 45,
+        "kind": "path"
+      },
+      {
+        "x": 49,
+        "y": 45,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 50,
+        "y": 45,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 51,
+        "y": 45,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 52,
+        "y": 45,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 1,
+        "y": 46,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 2,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 46,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 13,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 19,
+        "y": 46,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 46,
+        "kind": "path"
+      },
+      {
+        "x": 23,
+        "y": 46,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 24,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 25,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 26,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 27,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 30,
+        "y": 46,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 46,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 46,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 35,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 36,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 37,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 38,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 41,
+        "y": 46,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 46,
+        "kind": "path"
+      },
+      {
+        "x": 45,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 46,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 47,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 48,
+        "y": 46,
+        "kind": "house-wood"
+      },
+      {
+        "x": 49,
+        "y": 46,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 50,
+        "y": 46,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 51,
+        "y": 46,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 52,
+        "y": 46,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 1,
+        "y": 47,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 2,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 47,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 13,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 19,
+        "y": 47,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 47,
+        "kind": "path"
+      },
+      {
+        "x": 23,
+        "y": 47,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 24,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 25,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 26,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 27,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 30,
+        "y": 47,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 47,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 47,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 35,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 36,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 37,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 38,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 41,
+        "y": 47,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 47,
+        "kind": "path"
+      },
+      {
+        "x": 45,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 46,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 47,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 48,
+        "y": 47,
+        "kind": "house-wood"
+      },
+      {
+        "x": 49,
+        "y": 47,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 50,
+        "y": 47,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 51,
+        "y": 47,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 52,
+        "y": 47,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 1,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 2,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 13,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 19,
+        "y": 48,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 48,
+        "kind": "path"
+      },
+      {
+        "x": 23,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 24,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 25,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 26,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 27,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 30,
+        "y": 48,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 48,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 35,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 36,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 37,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 38,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 41,
+        "y": 48,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 48,
+        "kind": "path"
+      },
+      {
+        "x": 45,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 46,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 47,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 48,
+        "y": 48,
+        "kind": "house-wood"
+      },
+      {
+        "x": 49,
+        "y": 48,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 50,
+        "y": 48,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 51,
+        "y": 48,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 52,
+        "y": 48,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 1,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 2,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 13,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 19,
+        "y": 49,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 49,
+        "kind": "path"
+      },
+      {
+        "x": 23,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 24,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 25,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 26,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 27,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 30,
+        "y": 49,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 49,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 35,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 36,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 37,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 38,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 41,
+        "y": 49,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 49,
+        "kind": "path"
+      },
+      {
+        "x": 45,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 46,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 47,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 48,
+        "y": 49,
+        "kind": "house-wood"
+      },
+      {
+        "x": 49,
+        "y": 49,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 50,
+        "y": 49,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 51,
+        "y": 49,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 52,
+        "y": 49,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 19,
+        "y": 50,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 50,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 50,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 50,
+        "kind": "path"
+      },
+      {
+        "x": 41,
+        "y": 50,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 50,
+        "kind": "path"
+      },
+      {
+        "x": 45,
+        "y": 50,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 46,
+        "y": 50,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 47,
+        "y": 50,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 48,
+        "y": 50,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 49,
+        "y": 50,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 50,
+        "y": 50,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 51,
+        "y": 50,
+        "kind": "house-wood"
+      },
+      {
+        "x": 52,
+        "y": 50,
+        "kind": "house-wood"
+      },
+      {
+        "x": 53,
+        "y": 50,
+        "kind": "house-wood"
+      },
+      {
+        "x": 54,
+        "y": 50,
+        "kind": "house-wood"
+      },
+      {
+        "x": 55,
+        "y": 50,
+        "kind": "house-wood"
+      },
+      {
+        "x": 19,
+        "y": 51,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 51,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 51,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 51,
+        "kind": "path"
+      },
+      {
+        "x": 41,
+        "y": 51,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 51,
+        "kind": "path"
+      },
+      {
+        "x": 45,
+        "y": 51,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 46,
+        "y": 51,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 47,
+        "y": 51,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 48,
+        "y": 51,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 49,
+        "y": 51,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 50,
+        "y": 51,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 51,
+        "y": 51,
+        "kind": "house-wood"
+      },
+      {
+        "x": 52,
+        "y": 51,
+        "kind": "house-wood"
+      },
+      {
+        "x": 53,
+        "y": 51,
+        "kind": "house-wood"
+      },
+      {
+        "x": 54,
+        "y": 51,
+        "kind": "house-wood"
+      },
+      {
+        "x": 55,
+        "y": 51,
+        "kind": "house-wood"
+      },
+      {
+        "x": 19,
+        "y": 52,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 52,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 52,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 52,
+        "kind": "path"
+      },
+      {
+        "x": 41,
+        "y": 52,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 52,
+        "kind": "path"
+      },
+      {
+        "x": 45,
+        "y": 52,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 46,
+        "y": 52,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 47,
+        "y": 52,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 48,
+        "y": 52,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 49,
+        "y": 52,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 50,
+        "y": 52,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 51,
+        "y": 52,
+        "kind": "house-wood"
+      },
+      {
+        "x": 52,
+        "y": 52,
+        "kind": "house-wood"
+      },
+      {
+        "x": 53,
+        "y": 52,
+        "kind": "house-wood"
+      },
+      {
+        "x": 54,
+        "y": 52,
+        "kind": "house-wood"
+      },
+      {
+        "x": 55,
+        "y": 52,
+        "kind": "house-wood"
+      },
+      {
+        "x": 19,
+        "y": 53,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 53,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 53,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 53,
+        "kind": "path"
+      },
+      {
+        "x": 41,
+        "y": 53,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 53,
+        "kind": "path"
+      },
+      {
+        "x": 45,
+        "y": 53,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 46,
+        "y": 53,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 47,
+        "y": 53,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 48,
+        "y": 53,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 49,
+        "y": 53,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 50,
+        "y": 53,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 51,
+        "y": 53,
+        "kind": "house-wood"
+      },
+      {
+        "x": 52,
+        "y": 53,
+        "kind": "house-wood"
+      },
+      {
+        "x": 53,
+        "y": 53,
+        "kind": "house-wood"
+      },
+      {
+        "x": 54,
+        "y": 53,
+        "kind": "house-wood"
+      },
+      {
+        "x": 55,
+        "y": 53,
+        "kind": "house-wood"
+      },
+      {
+        "x": 1,
+        "y": 54,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 2,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 54,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 13,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 19,
+        "y": 54,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 54,
+        "kind": "path"
+      },
+      {
+        "x": 23,
+        "y": 54,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 24,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 25,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 26,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 27,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 30,
+        "y": 54,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 54,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 54,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 35,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 36,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 37,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 38,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 41,
+        "y": 54,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 54,
+        "kind": "path"
+      },
+      {
+        "x": 45,
+        "y": 54,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 46,
+        "y": 54,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 47,
+        "y": 54,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 48,
+        "y": 54,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 49,
+        "y": 54,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 50,
+        "y": 54,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 51,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 52,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 53,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 54,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 55,
+        "y": 54,
+        "kind": "house-wood"
+      },
+      {
+        "x": 1,
+        "y": 55,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 2,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 55,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 13,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 19,
+        "y": 55,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 55,
+        "kind": "path"
+      },
+      {
+        "x": 23,
+        "y": 55,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 24,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 25,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 26,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 27,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 30,
+        "y": 55,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 55,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 55,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 35,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 36,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 37,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 38,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 41,
+        "y": 55,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 55,
+        "kind": "path"
+      },
+      {
+        "x": 45,
+        "y": 55,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 46,
+        "y": 55,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 47,
+        "y": 55,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 48,
+        "y": 55,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 49,
+        "y": 55,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 50,
+        "y": 55,
+        "kind": "review-carpet"
+      },
+      {
+        "x": 51,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 52,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 53,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 54,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 55,
+        "y": 55,
+        "kind": "house-wood"
+      },
+      {
+        "x": 1,
+        "y": 56,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 2,
+        "y": 56,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 56,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 56,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 56,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 56,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 13,
+        "y": 56,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 56,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 56,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 56,
+        "kind": "house-wood"
+      },
+      {
+        "x": 19,
+        "y": 56,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 56,
+        "kind": "path"
+      },
+      {
+        "x": 23,
+        "y": 56,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 24,
+        "y": 56,
+        "kind": "house-wood"
+      },
+      {
+        "x": 25,
+        "y": 56,
+        "kind": "house-wood"
+      },
+      {
+        "x": 26,
+        "y": 56,
+        "kind": "house-wood"
+      },
+      {
+        "x": 27,
+        "y": 56,
+        "kind": "house-wood"
+      },
+      {
+        "x": 30,
+        "y": 56,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 56,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 56,
+        "kind": "kitchen-tile"
+      },
+      {
+        "x": 35,
+        "y": 56,
+        "kind": "house-wood"
+      },
+      {
+        "x": 36,
+        "y": 56,
+        "kind": "house-wood"
+      },
+      {
+        "x": 37,
+        "y": 56,
+        "kind": "house-wood"
+      },
+      {
+        "x": 38,
+        "y": 56,
+        "kind": "house-wood"
+      },
+      {
+        "x": 41,
+        "y": 56,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 56,
+        "kind": "path"
+      },
+      {
+        "x": 1,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 2,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 13,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 19,
+        "y": 57,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 57,
+        "kind": "path"
+      },
+      {
+        "x": 23,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 24,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 25,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 26,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 27,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 30,
+        "y": 57,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 57,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 35,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 36,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 37,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 38,
+        "y": 57,
+        "kind": "house-wood"
+      },
+      {
+        "x": 41,
+        "y": 57,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 57,
+        "kind": "path"
+      },
+      {
+        "x": 1,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 2,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 3,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 4,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 5,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 12,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 13,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 14,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 15,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 16,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 19,
+        "y": 58,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 58,
+        "kind": "path"
+      },
+      {
+        "x": 23,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 24,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 25,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 26,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 27,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 30,
+        "y": 58,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 58,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 35,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 36,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 37,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 38,
+        "y": 58,
+        "kind": "house-wood"
+      },
+      {
+        "x": 41,
+        "y": 58,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 58,
+        "kind": "path"
+      },
+      {
+        "x": 19,
+        "y": 59,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 59,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 59,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 59,
+        "kind": "path"
+      },
+      {
+        "x": 41,
+        "y": 59,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 59,
+        "kind": "path"
+      },
+      {
+        "x": 19,
+        "y": 60,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 60,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 60,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 60,
+        "kind": "path"
+      },
+      {
+        "x": 41,
+        "y": 60,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 60,
+        "kind": "path"
+      },
+      {
+        "x": 19,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 21,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 22,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 23,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 24,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 25,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 26,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 27,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 28,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 29,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 32,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 33,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 35,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 36,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 37,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 38,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 39,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 40,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 41,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 61,
+        "kind": "path"
+      },
+      {
+        "x": 19,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 21,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 22,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 23,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 24,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 25,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 26,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 27,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 28,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 29,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 32,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 33,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 34,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 35,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 36,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 37,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 38,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 39,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 40,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 41,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 62,
+        "kind": "path"
+      },
+      {
+        "x": 19,
+        "y": 63,
+        "kind": "path"
+      },
+      {
+        "x": 20,
+        "y": 63,
+        "kind": "path"
+      },
+      {
+        "x": 30,
+        "y": 63,
+        "kind": "path"
+      },
+      {
+        "x": 31,
+        "y": 63,
+        "kind": "path"
+      },
+      {
+        "x": 41,
+        "y": 63,
+        "kind": "path"
+      },
+      {
+        "x": 42,
+        "y": 63,
+        "kind": "path"
+      }
+    ],
+    "wallEdges": [
+      {
+        "x": 45,
+        "y": 50,
+        "edge": "north",
+        "kind": "partition"
+      },
+      {
+        "x": 47,
+        "y": 50,
+        "edge": "north",
+        "kind": "partition"
+      },
+      {
+        "x": 48,
+        "y": 50,
+        "edge": "north",
+        "kind": "partition"
+      },
+      {
+        "x": 49,
+        "y": 50,
+        "edge": "north",
+        "kind": "partition"
+      },
+      {
+        "x": 50,
+        "y": 50,
+        "edge": "north",
+        "kind": "partition"
+      },
+      {
+        "x": 52,
+        "y": 50,
+        "edge": "north",
+        "kind": "partition"
+      },
+      {
+        "x": 49,
+        "y": 46,
+        "edge": "west",
+        "kind": "partition"
+      },
+      {
+        "x": 49,
+        "y": 49,
+        "edge": "west",
+        "kind": "partition"
+      },
+      {
+        "x": 49,
+        "y": 48,
+        "edge": "west",
+        "kind": "partition"
+      },
+      {
+        "x": 51,
+        "y": 50,
+        "edge": "west",
+        "kind": "partition"
+      },
+      {
+        "x": 51,
+        "y": 51,
+        "edge": "west",
+        "kind": "partition"
+      },
+      {
+        "x": 51,
+        "y": 54,
+        "edge": "west",
+        "kind": "partition"
+      },
+      {
+        "x": 51,
+        "y": 55,
+        "edge": "west",
+        "kind": "partition"
+      },
+      {
+        "x": 51,
+        "y": 53,
+        "edge": "west",
+        "kind": "partition"
+      }
+    ],
+    "doors": [
+      {
+        "x": 43,
+        "y": 4,
+        "edge": "east"
+      },
+      {
+        "x": 43,
+        "y": 7,
+        "edge": "east"
+      },
+      {
+        "x": 39,
+        "y": 8,
+        "edge": "south"
+      },
+      {
+        "x": 40,
+        "y": 8,
+        "edge": "south"
+      },
+      {
+        "x": 41,
+        "y": 8,
+        "edge": "south"
+      },
+      {
+        "x": 42,
+        "y": 8,
+        "edge": "south"
+      },
+      {
+        "x": 43,
+        "y": 8,
+        "edge": "east"
+      },
+      {
+        "x": 43,
+        "y": 8,
+        "edge": "south"
+      },
+      {
+        "x": 38,
+        "y": 9,
+        "edge": "east"
+      },
+      {
+        "x": 18,
+        "y": 10,
+        "edge": "south"
+      },
+      {
+        "x": 19,
+        "y": 10,
+        "edge": "south"
+      },
+      {
+        "x": 20,
+        "y": 10,
+        "edge": "south"
+      },
+      {
+        "x": 21,
+        "y": 10,
+        "edge": "south"
+      },
+      {
+        "x": 22,
+        "y": 10,
+        "edge": "south"
+      },
+      {
+        "x": 23,
+        "y": 10,
+        "edge": "south"
+      },
+      {
+        "x": 24,
+        "y": 10,
+        "edge": "south"
+      },
+      {
+        "x": 25,
+        "y": 10,
+        "edge": "south"
+      },
+      {
+        "x": 38,
+        "y": 12,
+        "edge": "east"
+      },
+      {
+        "x": 38,
+        "y": 13,
+        "edge": "east"
+      },
+      {
+        "x": 38,
+        "y": 14,
+        "edge": "east"
+      },
+      {
+        "x": 50,
+        "y": 14,
+        "edge": "east"
+      },
+      {
+        "x": 38,
+        "y": 15,
+        "edge": "east"
+      },
+      {
+        "x": 50,
+        "y": 15,
+        "edge": "east"
+      },
+      {
+        "x": 38,
+        "y": 16,
+        "edge": "east"
+      },
+      {
+        "x": 50,
+        "y": 16,
+        "edge": "east"
+      },
+      {
+        "x": 27,
+        "y": 17,
+        "edge": "south"
+      },
+      {
+        "x": 28,
+        "y": 17,
+        "edge": "south"
+      },
+      {
+        "x": 29,
+        "y": 17,
+        "edge": "south"
+      },
+      {
+        "x": 30,
+        "y": 17,
+        "edge": "south"
+      },
+      {
+        "x": 31,
+        "y": 17,
+        "edge": "south"
+      },
+      {
+        "x": 32,
+        "y": 17,
+        "edge": "south"
+      },
+      {
+        "x": 33,
+        "y": 17,
+        "edge": "south"
+      },
+      {
+        "x": 34,
+        "y": 17,
+        "edge": "south"
+      },
+      {
+        "x": 35,
+        "y": 17,
+        "edge": "south"
+      },
+      {
+        "x": 36,
+        "y": 17,
+        "edge": "south"
+      },
+      {
+        "x": 37,
+        "y": 17,
+        "edge": "south"
+      },
+      {
+        "x": 50,
+        "y": 17,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 18,
+        "edge": "east"
+      },
+      {
+        "x": 41,
+        "y": 18,
+        "edge": "south"
+      },
+      {
+        "x": 43,
+        "y": 18,
+        "edge": "south"
+      },
+      {
+        "x": 44,
+        "y": 18,
+        "edge": "south"
+      },
+      {
+        "x": 45,
+        "y": 18,
+        "edge": "south"
+      },
+      {
+        "x": 46,
+        "y": 18,
+        "edge": "south"
+      },
+      {
+        "x": 48,
+        "y": 18,
+        "edge": "south"
+      },
+      {
+        "x": 49,
+        "y": 18,
+        "edge": "south"
+      },
+      {
+        "x": 50,
+        "y": 18,
+        "edge": "east"
+      },
+      {
+        "x": 50,
+        "y": 18,
+        "edge": "south"
+      },
+      {
+        "x": 5,
+        "y": 19,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 20,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 21,
+        "edge": "east"
+      },
+      {
+        "x": 1,
+        "y": 22,
+        "edge": "south"
+      },
+      {
+        "x": 2,
+        "y": 22,
+        "edge": "south"
+      },
+      {
+        "x": 4,
+        "y": 22,
+        "edge": "south"
+      },
+      {
+        "x": 5,
+        "y": 22,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 22,
+        "edge": "south"
+      },
+      {
+        "x": 5,
+        "y": 26,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 26,
+        "edge": "east"
+      },
+      {
+        "x": 47,
+        "y": 26,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 27,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 27,
+        "edge": "east"
+      },
+      {
+        "x": 24,
+        "y": 27,
+        "edge": "east"
+      },
+      {
+        "x": 40,
+        "y": 27,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 28,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 28,
+        "edge": "east"
+      },
+      {
+        "x": 24,
+        "y": 28,
+        "edge": "east"
+      },
+      {
+        "x": 40,
+        "y": 28,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 29,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 29,
+        "edge": "east"
+      },
+      {
+        "x": 24,
+        "y": 29,
+        "edge": "east"
+      },
+      {
+        "x": 40,
+        "y": 29,
+        "edge": "east"
+      },
+      {
+        "x": 43,
+        "y": 29,
+        "edge": "south"
+      },
+      {
+        "x": 44,
+        "y": 29,
+        "edge": "south"
+      },
+      {
+        "x": 45,
+        "y": 29,
+        "edge": "south"
+      },
+      {
+        "x": 46,
+        "y": 29,
+        "edge": "south"
+      },
+      {
+        "x": 47,
+        "y": 29,
+        "edge": "east"
+      },
+      {
+        "x": 47,
+        "y": 29,
+        "edge": "south"
+      },
+      {
+        "x": 1,
+        "y": 30,
+        "edge": "south"
+      },
+      {
+        "x": 2,
+        "y": 30,
+        "edge": "south"
+      },
+      {
+        "x": 4,
+        "y": 30,
+        "edge": "south"
+      },
+      {
+        "x": 5,
+        "y": 30,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 30,
+        "edge": "south"
+      },
+      {
+        "x": 12,
+        "y": 30,
+        "edge": "south"
+      },
+      {
+        "x": 13,
+        "y": 30,
+        "edge": "south"
+      },
+      {
+        "x": 15,
+        "y": 30,
+        "edge": "south"
+      },
+      {
+        "x": 16,
+        "y": 30,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 30,
+        "edge": "south"
+      },
+      {
+        "x": 24,
+        "y": 30,
+        "edge": "east"
+      },
+      {
+        "x": 40,
+        "y": 30,
+        "edge": "east"
+      },
+      {
+        "x": 20,
+        "y": 31,
+        "edge": "south"
+      },
+      {
+        "x": 21,
+        "y": 31,
+        "edge": "south"
+      },
+      {
+        "x": 22,
+        "y": 31,
+        "edge": "south"
+      },
+      {
+        "x": 23,
+        "y": 31,
+        "edge": "south"
+      },
+      {
+        "x": 24,
+        "y": 31,
+        "edge": "east"
+      },
+      {
+        "x": 24,
+        "y": 31,
+        "edge": "south"
+      },
+      {
+        "x": 36,
+        "y": 31,
+        "edge": "south"
+      },
+      {
+        "x": 37,
+        "y": 31,
+        "edge": "south"
+      },
+      {
+        "x": 39,
+        "y": 31,
+        "edge": "south"
+      },
+      {
+        "x": 40,
+        "y": 31,
+        "edge": "east"
+      },
+      {
+        "x": 40,
+        "y": 31,
+        "edge": "south"
+      },
+      {
+        "x": 5,
+        "y": 34,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 34,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 35,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 35,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 36,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 36,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 37,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 37,
+        "edge": "east"
+      },
+      {
+        "x": 1,
+        "y": 38,
+        "edge": "south"
+      },
+      {
+        "x": 2,
+        "y": 38,
+        "edge": "south"
+      },
+      {
+        "x": 4,
+        "y": 38,
+        "edge": "south"
+      },
+      {
+        "x": 5,
+        "y": 38,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 38,
+        "edge": "south"
+      },
+      {
+        "x": 12,
+        "y": 38,
+        "edge": "south"
+      },
+      {
+        "x": 13,
+        "y": 38,
+        "edge": "south"
+      },
+      {
+        "x": 15,
+        "y": 38,
+        "edge": "south"
+      },
+      {
+        "x": 16,
+        "y": 38,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 38,
+        "edge": "south"
+      },
+      {
+        "x": 5,
+        "y": 45,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 45,
+        "edge": "east"
+      },
+      {
+        "x": 27,
+        "y": 45,
+        "edge": "east"
+      },
+      {
+        "x": 38,
+        "y": 45,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 46,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 46,
+        "edge": "east"
+      },
+      {
+        "x": 27,
+        "y": 46,
+        "edge": "east"
+      },
+      {
+        "x": 38,
+        "y": 46,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 47,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 47,
+        "edge": "east"
+      },
+      {
+        "x": 27,
+        "y": 47,
+        "edge": "east"
+      },
+      {
+        "x": 38,
+        "y": 47,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 48,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 48,
+        "edge": "east"
+      },
+      {
+        "x": 27,
+        "y": 48,
+        "edge": "east"
+      },
+      {
+        "x": 38,
+        "y": 48,
+        "edge": "east"
+      },
+      {
+        "x": 1,
+        "y": 49,
+        "edge": "south"
+      },
+      {
+        "x": 2,
+        "y": 49,
+        "edge": "south"
+      },
+      {
+        "x": 4,
+        "y": 49,
+        "edge": "south"
+      },
+      {
+        "x": 5,
+        "y": 49,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 49,
+        "edge": "south"
+      },
+      {
+        "x": 12,
+        "y": 49,
+        "edge": "south"
+      },
+      {
+        "x": 13,
+        "y": 49,
+        "edge": "south"
+      },
+      {
+        "x": 15,
+        "y": 49,
+        "edge": "south"
+      },
+      {
+        "x": 16,
+        "y": 49,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 49,
+        "edge": "south"
+      },
+      {
+        "x": 23,
+        "y": 49,
+        "edge": "south"
+      },
+      {
+        "x": 24,
+        "y": 49,
+        "edge": "south"
+      },
+      {
+        "x": 26,
+        "y": 49,
+        "edge": "south"
+      },
+      {
+        "x": 27,
+        "y": 49,
+        "edge": "east"
+      },
+      {
+        "x": 27,
+        "y": 49,
+        "edge": "south"
+      },
+      {
+        "x": 34,
+        "y": 49,
+        "edge": "south"
+      },
+      {
+        "x": 35,
+        "y": 49,
+        "edge": "south"
+      },
+      {
+        "x": 37,
+        "y": 49,
+        "edge": "south"
+      },
+      {
+        "x": 38,
+        "y": 49,
+        "edge": "east"
+      },
+      {
+        "x": 38,
+        "y": 49,
+        "edge": "south"
+      },
+      {
+        "x": 5,
+        "y": 54,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 54,
+        "edge": "east"
+      },
+      {
+        "x": 27,
+        "y": 54,
+        "edge": "east"
+      },
+      {
+        "x": 38,
+        "y": 54,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 55,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 55,
+        "edge": "east"
+      },
+      {
+        "x": 27,
+        "y": 55,
+        "edge": "east"
+      },
+      {
+        "x": 38,
+        "y": 55,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 56,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 56,
+        "edge": "east"
+      },
+      {
+        "x": 27,
+        "y": 56,
+        "edge": "east"
+      },
+      {
+        "x": 38,
+        "y": 56,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 57,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 57,
+        "edge": "east"
+      },
+      {
+        "x": 27,
+        "y": 57,
+        "edge": "east"
+      },
+      {
+        "x": 38,
+        "y": 57,
+        "edge": "east"
+      },
+      {
+        "x": 1,
+        "y": 58,
+        "edge": "south"
+      },
+      {
+        "x": 2,
+        "y": 58,
+        "edge": "south"
+      },
+      {
+        "x": 4,
+        "y": 58,
+        "edge": "south"
+      },
+      {
+        "x": 5,
+        "y": 58,
+        "edge": "east"
+      },
+      {
+        "x": 5,
+        "y": 58,
+        "edge": "south"
+      },
+      {
+        "x": 12,
+        "y": 58,
+        "edge": "south"
+      },
+      {
+        "x": 13,
+        "y": 58,
+        "edge": "south"
+      },
+      {
+        "x": 15,
+        "y": 58,
+        "edge": "south"
+      },
+      {
+        "x": 16,
+        "y": 58,
+        "edge": "east"
+      },
+      {
+        "x": 16,
+        "y": 58,
+        "edge": "south"
+      },
+      {
+        "x": 23,
+        "y": 58,
+        "edge": "south"
+      },
+      {
+        "x": 24,
+        "y": 58,
+        "edge": "south"
+      },
+      {
+        "x": 26,
+        "y": 58,
+        "edge": "south"
+      },
+      {
+        "x": 27,
+        "y": 58,
+        "edge": "east"
+      },
+      {
+        "x": 27,
+        "y": 58,
+        "edge": "south"
+      },
+      {
+        "x": 34,
+        "y": 58,
+        "edge": "south"
+      },
+      {
+        "x": 35,
+        "y": 58,
+        "edge": "south"
+      },
+      {
+        "x": 37,
+        "y": 58,
+        "edge": "south"
+      },
+      {
+        "x": 38,
+        "y": 58,
+        "edge": "east"
+      },
+      {
+        "x": 38,
+        "y": 58,
+        "edge": "south"
+      },
+      {
+        "x": 45,
+        "y": 47,
+        "edge": "west"
+      },
+      {
+        "x": 45,
+        "y": 48,
+        "edge": "west"
+      }
+    ],
+    "items": [
+      {
+        "id": "clock-tower-28-27-tower",
+        "kind": "clock-tower",
+        "origin": {
+          "x": 30,
+          "y": 29
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "clock-tower-28-27-flower-bed-1",
+        "kind": "flower-bed",
+        "origin": {
+          "x": 29,
+          "y": 28
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "clock-tower-28-27-flower-bed-2",
+        "kind": "flower-bed",
+        "origin": {
+          "x": 30,
+          "y": 28
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "clock-tower-28-27-flower-bed-3",
+        "kind": "flower-bed",
+        "origin": {
+          "x": 31,
+          "y": 28
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "clock-tower-28-27-flower-bed-4",
+        "kind": "flower-bed",
+        "origin": {
+          "x": 29,
+          "y": 29
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "clock-tower-28-27-flower-bed-5",
+        "kind": "flower-bed",
+        "origin": {
+          "x": 31,
+          "y": 29
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "clock-tower-28-27-flower-bed-6",
+        "kind": "flower-bed",
+        "origin": {
+          "x": 29,
+          "y": 30
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "clock-tower-28-27-flower-bed-7",
+        "kind": "flower-bed",
+        "origin": {
+          "x": 30,
+          "y": 30
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "clock-tower-28-27-flower-bed-8",
+        "kind": "flower-bed",
+        "origin": {
+          "x": 31,
+          "y": 30
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "park-25-33-fountain",
+        "kind": "fountain",
+        "origin": {
+          "x": 30,
+          "y": 36
+        },
+        "footprint": {
+          "width": 2,
+          "height": 2
+        },
+        "facing": "south"
+      },
+      {
+        "id": "park-25-33-bench-1",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 29,
+          "y": 33
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "park-25-33-bench-2",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 26,
+          "y": 35
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "park-25-33-bench-3",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 32,
+          "y": 33
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "park-25-33-bench-4",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 34,
+          "y": 33
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "park-25-33-bench-5",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 33,
+          "y": 35
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "park-25-33-bench-6",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 27,
+          "y": 38
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "park-25-33-bench-7",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 26,
+          "y": 40
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "park-25-33-bench-8",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 33,
+          "y": 38
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "park-25-33-bench-9",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 32,
+          "y": 40
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "park-25-33-bench-10",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 34,
+          "y": 40
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "park-25-18-fountain",
+        "kind": "fountain",
+        "origin": {
+          "x": 30,
+          "y": 21
+        },
+        "footprint": {
+          "width": 2,
+          "height": 2
+        },
+        "facing": "south"
+      },
+      {
+        "id": "park-25-18-bench-1",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 29,
+          "y": 18
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "park-25-18-bench-2",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 26,
+          "y": 20
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "park-25-18-bench-3",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 32,
+          "y": 18
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "park-25-18-bench-4",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 34,
+          "y": 18
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "park-25-18-bench-5",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 33,
+          "y": 20
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "park-25-18-bench-6",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 27,
+          "y": 23
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "park-25-18-bench-7",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 26,
+          "y": 25
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "park-25-18-bench-8",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 33,
+          "y": 23
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "park-25-18-bench-9",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 32,
+          "y": 25
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "park-25-18-bench-10",
+        "kind": "bench-seat",
+        "origin": {
+          "x": 34,
+          "y": 25
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "post-office-20-27-cubbies",
+        "kind": "mail-cubbies",
+        "origin": {
+          "x": 20,
+          "y": 27
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "post-office-20-27-package-pile",
+        "kind": "package-pile",
+        "origin": {
+          "x": 22,
+          "y": 27
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "post-office-20-27-counter-1",
+        "kind": "sorting-counter",
+        "origin": {
+          "x": 21,
+          "y": 28
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "post-office-20-27-counter-2",
+        "kind": "sorting-counter",
+        "origin": {
+          "x": 21,
+          "y": 29
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "post-office-20-27-counter-3",
+        "kind": "sorting-counter",
+        "origin": {
+          "x": 21,
+          "y": 30
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "post-office-20-27-counter-4",
+        "kind": "sorting-counter",
+        "origin": {
+          "x": 23,
+          "y": 28
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "post-office-20-27-counter-5",
+        "kind": "sorting-counter",
+        "origin": {
+          "x": 23,
+          "y": 29
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "post-office-20-27-counter-6",
+        "kind": "sorting-counter",
+        "origin": {
+          "x": 23,
+          "y": 30
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "cafe-36-27-counter-1",
+        "kind": "cafe-counter",
+        "origin": {
+          "x": 36,
+          "y": 27
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "cafe-36-27-snack-counter",
+        "kind": "snack-counter",
+        "origin": {
+          "x": 37,
+          "y": 27
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "cafe-36-27-food-counter",
+        "kind": "food-counter",
+        "origin": {
+          "x": 38,
+          "y": 27
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "cafe-36-27-table-1",
+        "kind": "cafe-table",
+        "origin": {
+          "x": 37,
+          "y": 29
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "cafe-36-27-table-2",
+        "kind": "cafe-table",
+        "origin": {
+          "x": 39,
+          "y": 29
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "cafe-36-27-table-3",
+        "kind": "cafe-table",
+        "origin": {
+          "x": 38,
+          "y": 31
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "office-desks-26-11-desk-1",
+        "kind": "desk",
+        "origin": {
+          "x": 28,
+          "y": 12
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-11-desk-2",
+        "kind": "desk",
+        "origin": {
+          "x": 28,
+          "y": 13
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-11-desk-3",
+        "kind": "desk",
+        "origin": {
+          "x": 28,
+          "y": 15
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-11-desk-4",
+        "kind": "desk",
+        "origin": {
+          "x": 28,
+          "y": 16
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-11-desk-5",
+        "kind": "desk",
+        "origin": {
+          "x": 31,
+          "y": 12
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-11-desk-6",
+        "kind": "desk",
+        "origin": {
+          "x": 31,
+          "y": 13
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-11-desk-7",
+        "kind": "desk",
+        "origin": {
+          "x": 31,
+          "y": 15
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-11-desk-8",
+        "kind": "desk",
+        "origin": {
+          "x": 31,
+          "y": 16
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-11-desk-9",
+        "kind": "desk",
+        "origin": {
+          "x": 34,
+          "y": 12
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-11-desk-10",
+        "kind": "desk",
+        "origin": {
+          "x": 34,
+          "y": 13
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-11-desk-11",
+        "kind": "desk",
+        "origin": {
+          "x": 34,
+          "y": 15
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-11-desk-12",
+        "kind": "desk",
+        "origin": {
+          "x": 34,
+          "y": 16
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-11-plant-nw",
+        "kind": "plant",
+        "origin": {
+          "x": 26,
+          "y": 11
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "office-desks-26-11-plant-sw",
+        "kind": "plant",
+        "origin": {
+          "x": 26,
+          "y": 17
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "office-desks-26-4-desk-1",
+        "kind": "desk",
+        "origin": {
+          "x": 28,
+          "y": 5
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-4-desk-2",
+        "kind": "desk",
+        "origin": {
+          "x": 28,
+          "y": 6
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-4-desk-3",
+        "kind": "desk",
+        "origin": {
+          "x": 28,
+          "y": 8
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-4-desk-4",
+        "kind": "desk",
+        "origin": {
+          "x": 28,
+          "y": 9
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-4-desk-5",
+        "kind": "desk",
+        "origin": {
+          "x": 31,
+          "y": 5
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-4-desk-6",
+        "kind": "desk",
+        "origin": {
+          "x": 31,
+          "y": 6
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-4-desk-7",
+        "kind": "desk",
+        "origin": {
+          "x": 31,
+          "y": 8
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-4-desk-8",
+        "kind": "desk",
+        "origin": {
+          "x": 31,
+          "y": 9
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-4-desk-9",
+        "kind": "desk",
+        "origin": {
+          "x": 34,
+          "y": 5
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-4-desk-10",
+        "kind": "desk",
+        "origin": {
+          "x": 34,
+          "y": 6
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-4-desk-11",
+        "kind": "desk",
+        "origin": {
+          "x": 34,
+          "y": 8
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-4-desk-12",
+        "kind": "desk",
+        "origin": {
+          "x": 34,
+          "y": 9
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "office-desks-26-4-plant-nw",
+        "kind": "plant",
+        "origin": {
+          "x": 26,
+          "y": 4
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "office-desks-26-4-plant-sw",
+        "kind": "plant",
+        "origin": {
+          "x": 26,
+          "y": 10
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "ceo-office-18-4-plant-nw",
+        "kind": "plant",
+        "origin": {
+          "x": 18,
+          "y": 4
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "ceo-office-18-4-plant-ne",
+        "kind": "plant",
+        "origin": {
+          "x": 25,
+          "y": 4
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "ceo-office-18-4-desk",
+        "kind": "desk",
+        "origin": {
+          "x": 20,
+          "y": 5
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "ceo-office-18-4-waiting-sofa-1",
+        "kind": "waiting-sofa",
+        "origin": {
+          "x": 22,
+          "y": 4
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "ceo-office-18-4-waiting-sofa-2",
+        "kind": "waiting-sofa",
+        "origin": {
+          "x": 19,
+          "y": 7
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "ceo-office-18-4-chair-seat-1",
+        "kind": "waiting-chair",
+        "origin": {
+          "x": 22,
+          "y": 7
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "ceo-office-18-4-chair-seat-2",
+        "kind": "waiting-chair",
+        "origin": {
+          "x": 24,
+          "y": 7
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "ceo-office-18-4-chair-seat-3",
+        "kind": "waiting-chair",
+        "origin": {
+          "x": 22,
+          "y": 9
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "ceo-office-18-4-chair-seat-4",
+        "kind": "waiting-chair",
+        "origin": {
+          "x": 24,
+          "y": 9
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "meeting-room-35-4-meeting-table",
+        "kind": "meeting-table",
+        "origin": {
+          "x": 36,
+          "y": 7
+        },
+        "footprint": {
+          "width": 2,
+          "height": 2
+        },
+        "facing": "south"
+      },
+      {
+        "id": "meeting-room-35-4-whiteboard",
+        "kind": "whiteboard",
+        "origin": {
+          "x": 36,
+          "y": 4
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "meeting-room-35-4-water-cooler",
+        "kind": "water-cooler",
+        "origin": {
+          "x": 38,
+          "y": 4
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "meeting-room-35-4-plant-se",
+        "kind": "plant",
+        "origin": {
+          "x": 38,
+          "y": 10
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "meeting-room-35-11-meeting-table",
+        "kind": "meeting-table",
+        "origin": {
+          "x": 36,
+          "y": 14
+        },
+        "footprint": {
+          "width": 2,
+          "height": 2
+        },
+        "facing": "south"
+      },
+      {
+        "id": "meeting-room-35-11-whiteboard",
+        "kind": "whiteboard",
+        "origin": {
+          "x": 36,
+          "y": 11
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "meeting-room-35-11-water-cooler",
+        "kind": "water-cooler",
+        "origin": {
+          "x": 38,
+          "y": 11
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "meeting-room-35-11-plant-se",
+        "kind": "plant",
+        "origin": {
+          "x": 38,
+          "y": 17
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "building-office-desks-26-11-review-table",
+        "kind": "review-table",
+        "origin": {
+          "x": 40,
+          "y": 5
+        },
+        "footprint": {
+          "width": 2,
+          "height": 2
+        },
+        "facing": "south"
+      },
+      {
+        "id": "building-office-desks-26-11-stamp-desk-1",
+        "kind": "stamp-desk",
+        "origin": {
+          "x": 43,
+          "y": 5
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "building-office-desks-26-11-stamp-desk-2",
+        "kind": "stamp-desk",
+        "origin": {
+          "x": 43,
+          "y": 6
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "home-23-45-fridge",
+        "kind": "fridge",
+        "origin": {
+          "x": 23,
+          "y": 45
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-23-45-stove",
+        "kind": "stove",
+        "origin": {
+          "x": 23,
+          "y": 46
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-23-45-counter",
+        "kind": "counter",
+        "origin": {
+          "x": 23,
+          "y": 47
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-23-45-bed",
+        "kind": "bed",
+        "origin": {
+          "x": 25,
+          "y": 45
+        },
+        "footprint": {
+          "width": 1,
+          "height": 2
+        },
+        "facing": "south",
+        "assignedBotId": "00000000-0000-4000-8000-000000000001"
+      },
+      {
+        "id": "home-23-45-nightstand",
+        "kind": "nightstand",
+        "origin": {
+          "x": 26,
+          "y": 45
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-23-45-sofa",
+        "kind": "sofa",
+        "origin": {
+          "x": 24,
+          "y": 48
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-23-45-small-table",
+        "kind": "small-table",
+        "origin": {
+          "x": 25,
+          "y": 49
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "home-34-45-fridge",
+        "kind": "fridge",
+        "origin": {
+          "x": 34,
+          "y": 45
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-34-45-stove",
+        "kind": "stove",
+        "origin": {
+          "x": 34,
+          "y": 46
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-34-45-counter",
+        "kind": "counter",
+        "origin": {
+          "x": 34,
+          "y": 47
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-34-45-bed",
+        "kind": "bed",
+        "origin": {
+          "x": 36,
+          "y": 45
+        },
+        "footprint": {
+          "width": 1,
+          "height": 2
+        },
+        "facing": "south",
+        "assignedBotId": "00000000-0000-4000-8000-000000000013"
+      },
+      {
+        "id": "home-34-45-nightstand",
+        "kind": "nightstand",
+        "origin": {
+          "x": 37,
+          "y": 45
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-34-45-sofa",
+        "kind": "sofa",
+        "origin": {
+          "x": 35,
+          "y": 48
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-34-45-small-table",
+        "kind": "small-table",
+        "origin": {
+          "x": 36,
+          "y": 49
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "home-34-54-fridge",
+        "kind": "fridge",
+        "origin": {
+          "x": 34,
+          "y": 54
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-34-54-stove",
+        "kind": "stove",
+        "origin": {
+          "x": 34,
+          "y": 55
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-34-54-counter",
+        "kind": "counter",
+        "origin": {
+          "x": 34,
+          "y": 56
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-34-54-bed",
+        "kind": "bed",
+        "origin": {
+          "x": 36,
+          "y": 54
+        },
+        "footprint": {
+          "width": 1,
+          "height": 2
+        },
+        "facing": "south",
+        "assignedBotId": "00000000-0000-4000-8000-000000000012"
+      },
+      {
+        "id": "home-34-54-nightstand",
+        "kind": "nightstand",
+        "origin": {
+          "x": 37,
+          "y": 54
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-34-54-sofa",
+        "kind": "sofa",
+        "origin": {
+          "x": 35,
+          "y": 57
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-34-54-small-table",
+        "kind": "small-table",
+        "origin": {
+          "x": 36,
+          "y": 58
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "home-23-54-fridge",
+        "kind": "fridge",
+        "origin": {
+          "x": 23,
+          "y": 54
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-23-54-stove",
+        "kind": "stove",
+        "origin": {
+          "x": 23,
+          "y": 55
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-23-54-counter",
+        "kind": "counter",
+        "origin": {
+          "x": 23,
+          "y": 56
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-23-54-bed",
+        "kind": "bed",
+        "origin": {
+          "x": 25,
+          "y": 54
+        },
+        "footprint": {
+          "width": 1,
+          "height": 2
+        },
+        "facing": "south",
+        "assignedBotId": "00000000-0000-4000-8000-000000000008"
+      },
+      {
+        "id": "home-23-54-nightstand",
+        "kind": "nightstand",
+        "origin": {
+          "x": 26,
+          "y": 54
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-23-54-sofa",
+        "kind": "sofa",
+        "origin": {
+          "x": 24,
+          "y": 57
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-23-54-small-table",
+        "kind": "small-table",
+        "origin": {
+          "x": 25,
+          "y": 58
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "library-41-14-bookshelf-1",
+        "kind": "bookshelf",
+        "origin": {
+          "x": 41,
+          "y": 14
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "library-41-14-bookshelf-2",
+        "kind": "bookshelf",
+        "origin": {
+          "x": 43,
+          "y": 14
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "library-41-14-bookshelf-3",
+        "kind": "bookshelf",
+        "origin": {
+          "x": 43,
+          "y": 16
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "library-41-14-reading-chair-1",
+        "kind": "reading-chair",
+        "origin": {
+          "x": 41,
+          "y": 16
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "library-41-14-reading-chair-2",
+        "kind": "reading-chair",
+        "origin": {
+          "x": 42,
+          "y": 18
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "library-46-14-bookshelf-1",
+        "kind": "bookshelf",
+        "origin": {
+          "x": 46,
+          "y": 14
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "library-46-14-bookshelf-2",
+        "kind": "bookshelf",
+        "origin": {
+          "x": 48,
+          "y": 14
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "library-46-14-bookshelf-3",
+        "kind": "bookshelf",
+        "origin": {
+          "x": 48,
+          "y": 16
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "library-46-14-reading-chair-1",
+        "kind": "reading-chair",
+        "origin": {
+          "x": 46,
+          "y": 16
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "library-46-14-reading-chair-2",
+        "kind": "reading-chair",
+        "origin": {
+          "x": 47,
+          "y": 18
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "gym-43-25-weight-rack-1",
+        "kind": "weight-rack",
+        "origin": {
+          "x": 43,
+          "y": 25
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "gym-43-25-weight-rack-2",
+        "kind": "weight-rack",
+        "origin": {
+          "x": 46,
+          "y": 25
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "gym-43-25-treadmill-1",
+        "kind": "treadmill",
+        "origin": {
+          "x": 44,
+          "y": 27
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "gym-43-25-treadmill-2",
+        "kind": "treadmill",
+        "origin": {
+          "x": 44,
+          "y": 28
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "gym-43-25-weight-bench-1",
+        "kind": "weight-bench",
+        "origin": {
+          "x": 47,
+          "y": 27
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "gym-43-25-weight-bench-2",
+        "kind": "weight-bench",
+        "origin": {
+          "x": 47,
+          "y": 28
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "west"
+      },
+      {
+        "id": "usage-vault-19-20-vault",
+        "kind": "usage-vault",
+        "origin": {
+          "x": 19,
+          "y": 20
+        },
+        "footprint": {
+          "width": 4,
+          "height": 4
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-12-54-fridge",
+        "kind": "fridge",
+        "origin": {
+          "x": 12,
+          "y": 54
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-12-54-stove",
+        "kind": "stove",
+        "origin": {
+          "x": 12,
+          "y": 55
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-12-54-counter",
+        "kind": "counter",
+        "origin": {
+          "x": 12,
+          "y": 56
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-12-54-bed",
+        "kind": "bed",
+        "origin": {
+          "x": 14,
+          "y": 54
+        },
+        "footprint": {
+          "width": 1,
+          "height": 2
+        },
+        "facing": "south",
+        "assignedBotId": "00000000-0000-4000-8000-000000000003"
+      },
+      {
+        "id": "home-12-54-nightstand",
+        "kind": "nightstand",
+        "origin": {
+          "x": 15,
+          "y": 54
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-12-54-sofa",
+        "kind": "sofa",
+        "origin": {
+          "x": 13,
+          "y": 57
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-12-54-small-table",
+        "kind": "small-table",
+        "origin": {
+          "x": 14,
+          "y": 58
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "home-12-45-fridge",
+        "kind": "fridge",
+        "origin": {
+          "x": 12,
+          "y": 45
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-12-45-stove",
+        "kind": "stove",
+        "origin": {
+          "x": 12,
+          "y": 46
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-12-45-counter",
+        "kind": "counter",
+        "origin": {
+          "x": 12,
+          "y": 47
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-12-45-bed",
+        "kind": "bed",
+        "origin": {
+          "x": 14,
+          "y": 45
+        },
+        "footprint": {
+          "width": 1,
+          "height": 2
+        },
+        "facing": "south",
+        "assignedBotId": "00000000-0000-4000-8000-000000000010"
+      },
+      {
+        "id": "home-12-45-nightstand",
+        "kind": "nightstand",
+        "origin": {
+          "x": 15,
+          "y": 45
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-12-45-sofa",
+        "kind": "sofa",
+        "origin": {
+          "x": 13,
+          "y": 48
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-12-45-small-table",
+        "kind": "small-table",
+        "origin": {
+          "x": 14,
+          "y": 49
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "home-1-54-fridge",
+        "kind": "fridge",
+        "origin": {
+          "x": 1,
+          "y": 54
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-1-54-stove",
+        "kind": "stove",
+        "origin": {
+          "x": 1,
+          "y": 55
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-1-54-counter",
+        "kind": "counter",
+        "origin": {
+          "x": 1,
+          "y": 56
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-1-54-bed",
+        "kind": "bed",
+        "origin": {
+          "x": 3,
+          "y": 54
+        },
+        "footprint": {
+          "width": 1,
+          "height": 2
+        },
+        "facing": "south",
+        "assignedBotId": "00000000-0000-4000-8000-000000000009"
+      },
+      {
+        "id": "home-1-54-nightstand",
+        "kind": "nightstand",
+        "origin": {
+          "x": 4,
+          "y": 54
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-1-54-sofa",
+        "kind": "sofa",
+        "origin": {
+          "x": 2,
+          "y": 57
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-1-54-small-table",
+        "kind": "small-table",
+        "origin": {
+          "x": 3,
+          "y": 58
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "home-1-45-fridge",
+        "kind": "fridge",
+        "origin": {
+          "x": 1,
+          "y": 45
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-1-45-stove",
+        "kind": "stove",
+        "origin": {
+          "x": 1,
+          "y": 46
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-1-45-counter",
+        "kind": "counter",
+        "origin": {
+          "x": 1,
+          "y": 47
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-1-45-bed",
+        "kind": "bed",
+        "origin": {
+          "x": 3,
+          "y": 45
+        },
+        "footprint": {
+          "width": 1,
+          "height": 2
+        },
+        "facing": "south",
+        "assignedBotId": "00000000-0000-4000-8000-000000000011"
+      },
+      {
+        "id": "home-1-45-nightstand",
+        "kind": "nightstand",
+        "origin": {
+          "x": 4,
+          "y": 45
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-1-45-sofa",
+        "kind": "sofa",
+        "origin": {
+          "x": 2,
+          "y": 48
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-1-45-small-table",
+        "kind": "small-table",
+        "origin": {
+          "x": 3,
+          "y": 49
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "home-1-34-fridge",
+        "kind": "fridge",
+        "origin": {
+          "x": 1,
+          "y": 34
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-1-34-stove",
+        "kind": "stove",
+        "origin": {
+          "x": 1,
+          "y": 35
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-1-34-counter",
+        "kind": "counter",
+        "origin": {
+          "x": 1,
+          "y": 36
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-1-34-bed",
+        "kind": "bed",
+        "origin": {
+          "x": 3,
+          "y": 34
+        },
+        "footprint": {
+          "width": 1,
+          "height": 2
+        },
+        "facing": "south",
+        "assignedBotId": "00000000-0000-4000-8000-000000000002"
+      },
+      {
+        "id": "home-1-34-nightstand",
+        "kind": "nightstand",
+        "origin": {
+          "x": 4,
+          "y": 34
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-1-34-sofa",
+        "kind": "sofa",
+        "origin": {
+          "x": 2,
+          "y": 37
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-1-34-small-table",
+        "kind": "small-table",
+        "origin": {
+          "x": 3,
+          "y": 38
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "home-12-34-fridge",
+        "kind": "fridge",
+        "origin": {
+          "x": 12,
+          "y": 34
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-12-34-stove",
+        "kind": "stove",
+        "origin": {
+          "x": 12,
+          "y": 35
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-12-34-counter",
+        "kind": "counter",
+        "origin": {
+          "x": 12,
+          "y": 36
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-12-34-bed",
+        "kind": "bed",
+        "origin": {
+          "x": 14,
+          "y": 34
+        },
+        "footprint": {
+          "width": 1,
+          "height": 2
+        },
+        "facing": "south",
+        "assignedBotId": "00000000-0000-4000-8000-000000000004"
+      },
+      {
+        "id": "home-12-34-nightstand",
+        "kind": "nightstand",
+        "origin": {
+          "x": 15,
+          "y": 34
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-12-34-sofa",
+        "kind": "sofa",
+        "origin": {
+          "x": 13,
+          "y": 37
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-12-34-small-table",
+        "kind": "small-table",
+        "origin": {
+          "x": 14,
+          "y": 38
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "home-1-26-fridge",
+        "kind": "fridge",
+        "origin": {
+          "x": 1,
+          "y": 26
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-1-26-stove",
+        "kind": "stove",
+        "origin": {
+          "x": 1,
+          "y": 27
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-1-26-counter",
+        "kind": "counter",
+        "origin": {
+          "x": 1,
+          "y": 28
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-1-26-bed",
+        "kind": "bed",
+        "origin": {
+          "x": 3,
+          "y": 26
+        },
+        "footprint": {
+          "width": 1,
+          "height": 2
+        },
+        "facing": "south",
+        "assignedBotId": "00000000-0000-4000-8000-000000000005"
+      },
+      {
+        "id": "home-1-26-nightstand",
+        "kind": "nightstand",
+        "origin": {
+          "x": 4,
+          "y": 26
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-1-26-sofa",
+        "kind": "sofa",
+        "origin": {
+          "x": 2,
+          "y": 29
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-1-26-small-table",
+        "kind": "small-table",
+        "origin": {
+          "x": 3,
+          "y": 30
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "home-12-26-fridge",
+        "kind": "fridge",
+        "origin": {
+          "x": 12,
+          "y": 26
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-12-26-stove",
+        "kind": "stove",
+        "origin": {
+          "x": 12,
+          "y": 27
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-12-26-counter",
+        "kind": "counter",
+        "origin": {
+          "x": 12,
+          "y": 28
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-12-26-bed",
+        "kind": "bed",
+        "origin": {
+          "x": 14,
+          "y": 26
+        },
+        "footprint": {
+          "width": 1,
+          "height": 2
+        },
+        "facing": "south",
+        "assignedBotId": "00000000-0000-4000-8000-000000000007"
+      },
+      {
+        "id": "home-12-26-nightstand",
+        "kind": "nightstand",
+        "origin": {
+          "x": 15,
+          "y": 26
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-12-26-sofa",
+        "kind": "sofa",
+        "origin": {
+          "x": 13,
+          "y": 29
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-12-26-small-table",
+        "kind": "small-table",
+        "origin": {
+          "x": 14,
+          "y": 30
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "home-1-18-fridge",
+        "kind": "fridge",
+        "origin": {
+          "x": 1,
+          "y": 18
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-1-18-stove",
+        "kind": "stove",
+        "origin": {
+          "x": 1,
+          "y": 19
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-1-18-counter",
+        "kind": "counter",
+        "origin": {
+          "x": 1,
+          "y": 20
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "home-1-18-bed",
+        "kind": "bed",
+        "origin": {
+          "x": 3,
+          "y": 18
+        },
+        "footprint": {
+          "width": 1,
+          "height": 2
+        },
+        "facing": "south",
+        "assignedBotId": "00000000-0000-4000-8000-000000000006"
+      },
+      {
+        "id": "home-1-18-nightstand",
+        "kind": "nightstand",
+        "origin": {
+          "x": 4,
+          "y": 18
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-1-18-sofa",
+        "kind": "sofa",
+        "origin": {
+          "x": 2,
+          "y": 21
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "home-1-18-small-table",
+        "kind": "small-table",
+        "origin": {
+          "x": 3,
+          "y": 22
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "north"
+      },
+      {
+        "id": "tree-28-27",
+        "kind": "tree",
+        "origin": {
+          "x": 28,
+          "y": 27
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "tree-28-31",
+        "kind": "tree",
+        "origin": {
+          "x": 28,
+          "y": 31
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "tree-32-31",
+        "kind": "tree",
+        "origin": {
+          "x": 32,
+          "y": 31
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "tree-32-27",
+        "kind": "tree",
+        "origin": {
+          "x": 32,
+          "y": 27
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "lamp-post-32-43",
+        "kind": "lamp-post",
+        "origin": {
+          "x": 32,
+          "y": 43
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "lamp-post-29-43",
+        "kind": "lamp-post",
+        "origin": {
+          "x": 29,
+          "y": 43
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "lamp-post-40-43",
+        "kind": "lamp-post",
+        "origin": {
+          "x": 40,
+          "y": 43
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "lamp-post-21-43",
+        "kind": "lamp-post",
+        "origin": {
+          "x": 21,
+          "y": 43
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "lamp-post-21-40",
+        "kind": "lamp-post",
+        "origin": {
+          "x": 21,
+          "y": 40
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "lamp-post-40-40",
+        "kind": "lamp-post",
+        "origin": {
+          "x": 40,
+          "y": 40
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "lamp-post-28-40",
+        "kind": "lamp-post",
+        "origin": {
+          "x": 28,
+          "y": 40
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "lamp-post-33-40",
+        "kind": "lamp-post",
+        "origin": {
+          "x": 33,
+          "y": 40
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "tree-25-38",
+        "kind": "tree",
+        "origin": {
+          "x": 25,
+          "y": 38
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "tree-28-39",
+        "kind": "tree",
+        "origin": {
+          "x": 28,
+          "y": 39
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "tree-35-38",
+        "kind": "tree",
+        "origin": {
+          "x": 35,
+          "y": 38
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "tree-35-40",
+        "kind": "tree",
+        "origin": {
+          "x": 35,
+          "y": 40
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "tree-27-33",
+        "kind": "tree",
+        "origin": {
+          "x": 27,
+          "y": 33
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "tree-34-34",
+        "kind": "tree",
+        "origin": {
+          "x": 34,
+          "y": 34
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "bed-54-50",
+        "kind": "bed",
+        "origin": {
+          "x": 54,
+          "y": 50
+        },
+        "footprint": {
+          "width": 1,
+          "height": 2
+        },
+        "facing": "south"
+      },
+      {
+        "id": "nightstand-53-50",
+        "kind": "nightstand",
+        "origin": {
+          "x": 53,
+          "y": 50
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "plant-51-53",
+        "kind": "plant",
+        "origin": {
+          "x": 51,
+          "y": 53
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "reading-table-51-54",
+        "kind": "reading-table",
+        "origin": {
+          "x": 51,
+          "y": 54
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "reading-chair-51-55",
+        "kind": "reading-chair",
+        "origin": {
+          "x": 51,
+          "y": 55
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "fridge-49-44",
+        "kind": "fridge",
+        "origin": {
+          "x": 49,
+          "y": 44
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "stove-49-45",
+        "kind": "stove",
+        "origin": {
+          "x": 49,
+          "y": 45
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "water-cooler-51-44",
+        "kind": "water-cooler",
+        "origin": {
+          "x": 51,
+          "y": 44
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "cafe-table-51-47",
+        "kind": "cafe-table",
+        "origin": {
+          "x": 51,
+          "y": 47
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "plant-48-49",
+        "kind": "plant",
+        "origin": {
+          "x": 48,
+          "y": 49
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "plant-48-46",
+        "kind": "plant",
+        "origin": {
+          "x": 48,
+          "y": 46
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "bookshelf-47-50",
+        "kind": "bookshelf",
+        "origin": {
+          "x": 47,
+          "y": 50
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      },
+      {
+        "id": "reading-chair-45-52",
+        "kind": "reading-chair",
+        "origin": {
+          "x": 45,
+          "y": 52
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "reading-chair-45-54",
+        "kind": "reading-chair",
+        "origin": {
+          "x": 45,
+          "y": 54
+        },
+        "footprint": {
+          "width": 1,
+          "height": 1
+        },
+        "facing": "east"
+      },
+      {
+        "id": "sofa-49-50",
+        "kind": "sofa",
+        "origin": {
+          "x": 49,
+          "y": 50
+        },
+        "footprint": {
+          "width": 2,
+          "height": 1
+        },
+        "facing": "south"
+      }
+    ],
+    "regions": [
+      {
+        "id": "clock-tower-28-27",
+        "label": "Clock Tower",
+        "rect": {
+          "x": 28,
+          "y": 27,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "clock-tower"
+      },
+      {
+        "id": "park-25-33",
+        "label": "Park",
+        "rect": {
+          "x": 25,
+          "y": 33,
+          "width": 11,
+          "height": 8
+        },
+        "roomType": "park"
+      },
+      {
+        "id": "park-25-18",
+        "label": "Park",
+        "rect": {
+          "x": 25,
+          "y": 18,
+          "width": 11,
+          "height": 8
+        },
+        "roomType": "park"
+      },
+      {
+        "id": "post-office-20-27",
+        "label": "Post Office",
+        "rect": {
+          "x": 20,
+          "y": 27,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "post-office"
+      },
+      {
+        "id": "cafe-36-27",
+        "label": "Café",
+        "rect": {
+          "x": 36,
+          "y": 27,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "cafe"
+      },
+      {
+        "id": "office-desks-26-11",
+        "label": "Office",
+        "rect": {
+          "x": 26,
+          "y": 11,
+          "width": 9,
+          "height": 7
+        },
+        "roomType": "office-desks"
+      },
+      {
+        "id": "office-desks-26-4",
+        "label": "Office",
+        "rect": {
+          "x": 26,
+          "y": 4,
+          "width": 9,
+          "height": 7
+        },
+        "roomType": "office-desks"
+      },
+      {
+        "id": "ceo-office-18-4",
+        "label": "CEO Office",
+        "rect": {
+          "x": 18,
+          "y": 4,
+          "width": 8,
+          "height": 7
+        },
+        "roomType": "ceo-office"
+      },
+      {
+        "id": "meeting-room-35-4",
+        "label": "Meeting",
+        "rect": {
+          "x": 35,
+          "y": 4,
+          "width": 4,
+          "height": 7
+        },
+        "roomType": "meeting-room"
+      },
+      {
+        "id": "meeting-room-35-11",
+        "label": "Meeting",
+        "rect": {
+          "x": 35,
+          "y": 11,
+          "width": 4,
+          "height": 7
+        },
+        "roomType": "meeting-room"
+      },
+      {
+        "id": "review-desk-39-4",
+        "label": "Review Desk",
+        "rect": {
+          "x": 39,
+          "y": 4,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "review-desk"
+      },
+      {
+        "id": "home-23-45",
+        "label": "Home",
+        "rect": {
+          "x": 23,
+          "y": 45,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "home"
+      },
+      {
+        "id": "home-34-45",
+        "label": "Home",
+        "rect": {
+          "x": 34,
+          "y": 45,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "home"
+      },
+      {
+        "id": "home-34-54",
+        "label": "Home",
+        "rect": {
+          "x": 34,
+          "y": 54,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "home"
+      },
+      {
+        "id": "home-23-54",
+        "label": "Home",
+        "rect": {
+          "x": 23,
+          "y": 54,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "home"
+      },
+      {
+        "id": "library-41-14",
+        "label": "Library",
+        "rect": {
+          "x": 41,
+          "y": 14,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "library"
+      },
+      {
+        "id": "library-46-14",
+        "label": "Library",
+        "rect": {
+          "x": 46,
+          "y": 14,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "library"
+      },
+      {
+        "id": "gym-43-25",
+        "label": "Gym",
+        "rect": {
+          "x": 43,
+          "y": 25,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "gym"
+      },
+      {
+        "id": "usage-vault-19-20",
+        "label": "Usage Vault",
+        "rect": {
+          "x": 19,
+          "y": 20,
+          "width": 4,
+          "height": 4
+        },
+        "roomType": "usage-vault"
+      },
+      {
+        "id": "home-12-54",
+        "label": "Home",
+        "rect": {
+          "x": 12,
+          "y": 54,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "home"
+      },
+      {
+        "id": "home-12-45",
+        "label": "Home",
+        "rect": {
+          "x": 12,
+          "y": 45,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "home"
+      },
+      {
+        "id": "home-1-54",
+        "label": "Home",
+        "rect": {
+          "x": 1,
+          "y": 54,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "home"
+      },
+      {
+        "id": "home-1-45",
+        "label": "Home",
+        "rect": {
+          "x": 1,
+          "y": 45,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "home"
+      },
+      {
+        "id": "home-1-34",
+        "label": "Home",
+        "rect": {
+          "x": 1,
+          "y": 34,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "home"
+      },
+      {
+        "id": "home-12-34",
+        "label": "Home",
+        "rect": {
+          "x": 12,
+          "y": 34,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "home"
+      },
+      {
+        "id": "home-1-26",
+        "label": "Home",
+        "rect": {
+          "x": 1,
+          "y": 26,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "home"
+      },
+      {
+        "id": "home-12-26",
+        "label": "Home",
+        "rect": {
+          "x": 12,
+          "y": 26,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "home"
+      },
+      {
+        "id": "home-1-18",
+        "label": "Home",
+        "rect": {
+          "x": 1,
+          "y": 18,
+          "width": 5,
+          "height": 5
+        },
+        "roomType": "home"
+      }
+    ]
+  }
+}

@@ -60,6 +60,13 @@ export interface ActivityEntry {
 /** Safe activity entries keyed by bot id (roster-only bots are never included). */
 export type ActivityByBot = Readonly<Record<string, readonly ActivityEntry[]>>;
 
+/**
+ * Oldest live job `startedAt` (Unix ms) per matched roster bot id from the job
+ * registry. Roster-only bots are never included and no job labels or PIDs leave
+ * the reader.
+ */
+export type LiveJobsByBot = ReadonlyMap<string, number>;
+
 /** Server-side privacy policy for feed reading, state computation, and package derivation. */
 export interface PrivacyPolicy {
   /** Bot ids whose transcript replicas are never opened and which never get peers, visits, or packages. */
@@ -68,11 +75,14 @@ export interface PrivacyPolicy {
 
 /**
  * Safe account-level weekly usage metadata from `weekly-usage.cache`.
- * Carries only `percentUsed` and `nextResetMs`. Never includes on-demand
- * spend (`usedCents` / `limitCents`), plan labels, `wouldRefuseSend`,
+ * The cache stores `percentUsed` on a 0-100 percent scale; the feed reader
+ * converts it to a 0-1 fraction before returning this reading (values above 1
+ * stay valid and are clamped by the renderer). Carries only `percentUsed` and
+ * `nextResetMs`. Never includes on-demand spend, plan labels, `wouldRefuseSend`,
  * `readAtMs`, `expiresAtMs`, or any other usage fields.
  */
 export interface WeeklyUsageReading {
+  /** Included weekly usage as a 0-1 fraction (converted from the cache's 0-100 percent scale). */
   readonly percentUsed: number;
   readonly nextResetMs: number | null;
 }

@@ -7,8 +7,10 @@ import {
   clampCameraPan,
   clampZoom,
   computeGridWorldBounds,
+  computeMapViewport,
   panCameraBy,
   pickTileAtScreen,
+  pickTileEdgeAtScreen,
   rebaseCameraOnResize,
   screenToTile as cameraScreenToTile,
   screenToWorld,
@@ -326,12 +328,13 @@ describe("camera pure helpers", () => {
     "keeps tileHeight >= 12, frames the civic core, allows pan clamp to reach the bottom plot, and allows whole-map zoom-out for a %i-home map",
     (homeCount) => {
       const map = buildFullCatalogTownMap(homeCount);
-      const bottomPlot = map.homePlots[map.homePlots.length - 1];
-      const bottomRowLeftPlot = map.homePlots.find(
-        (plot) => plot.row === (bottomPlot?.row ?? 0) && plot.col === 0,
+      const homeRegions = (map.regions ?? []).filter((region) => region.roomType === "home");
+      const bottomHome = homeRegions[homeRegions.length - 1];
+      const bottomRowLeftHome = homeRegions.find(
+        (region) => region.rect.y === bottomHome?.rect.y && region.rect.x <= (bottomHome?.rect.x ?? 0),
       );
-      if (bottomPlot === undefined || bottomRowLeftPlot === undefined) {
-        throw new Error("Expected generated bottom-row home plots");
+      if (bottomHome === undefined || bottomRowLeftHome === undefined) {
+        throw new Error("Expected generated bottom-row home regions");
       }
 
       for (const size of TEST_VIEWPORTS) {
@@ -363,33 +366,33 @@ describe("camera pure helpers", () => {
           assertTileInViewport(civicTile, fitted, size, fittedBounds);
         }
 
-        // Drag-to-pan (pan clamp) can reach every plot, including the bottom-most and bottom-left plots.
-        for (const targetPlot of [bottomPlot, bottomRowLeftPlot] as const) {
-          const plotCenterWorld = tileToScreen(
+        // Drag-to-pan (pan clamp) can reach every home, including the bottom-most and bottom-left homes.
+        for (const targetHome of [bottomHome, bottomRowLeftHome] as const) {
+          const homeCenterWorld = tileToScreen(
             {
-              x: targetPlot.plotRect.x + (targetPlot.plotRect.width - 1) / 2,
-              y: targetPlot.plotRect.y + (targetPlot.plotRect.height - 1) / 2,
+              x: targetHome.rect.x + (targetHome.rect.width - 1) / 2,
+              y: targetHome.rect.y + (targetHome.rect.height - 1) / 2,
             },
             fitted,
           );
           const panned = panCameraBy(
             DEFAULT_CAMERA_STATE,
-            size.width / 2 - plotCenterWorld.x,
-            size.height / 2 - plotCenterWorld.y,
+            size.width / 2 - homeCenterWorld.x,
+            size.height / 2 - homeCenterWorld.y,
             fittedBounds,
             size,
           );
           const pannedProjection = applyCameraToProjection(fitted, panned);
-          const plotCorners = [
-            { x: targetPlot.plotRect.x, y: targetPlot.plotRect.y },
-            { x: targetPlot.plotRect.x + targetPlot.plotRect.width - 1, y: targetPlot.plotRect.y },
-            { x: targetPlot.plotRect.x, y: targetPlot.plotRect.y + targetPlot.plotRect.height - 1 },
+          const homeCorners = [
+            { x: targetHome.rect.x, y: targetHome.rect.y },
+            { x: targetHome.rect.x + targetHome.rect.width - 1, y: targetHome.rect.y },
+            { x: targetHome.rect.x, y: targetHome.rect.y + targetHome.rect.height - 1 },
             {
-              x: targetPlot.plotRect.x + targetPlot.plotRect.width - 1,
-              y: targetPlot.plotRect.y + targetPlot.plotRect.height - 1,
+              x: targetHome.rect.x + targetHome.rect.width - 1,
+              y: targetHome.rect.y + targetHome.rect.height - 1,
             },
           ];
-          for (const tile of plotCorners) {
+          for (const tile of homeCorners) {
             assertTileInViewport(tile, pannedProjection, size);
           }
         }
@@ -537,6 +540,100 @@ describe("camera pure helpers", () => {
           rows,
         }),
       ).toBeNull();
+    }
+  });
+
+  it("picks the nearest cardinal tile edge (north, east, south, west) under default and zoomed/panned cameras", () => {
+    const cols = 12;
+    const rows = 10;
+    const baseProjection = fitGridProjection(cols, rows, 960, 640);
+    const cameras: readonly CameraState[] = [
+      DEFAULT_CAMERA_STATE,
+      { zoom: 1.75, panX: -120, panY: 45 },
+    ];
+    const tile = { x: 4, y: 5 };
+
+    for (const cam of cameras) {
+      const viewProj = applyCameraToProjection(baseProjection, cam);
+      const corners = tileDiamondPoints(tile, viewProj);
+      const center = tileToScreen(tile, viewProj);
+      const edgeMidpoints = [
+        { edge: "north" as const, mid: { x: (corners[0].x + corners[1].x) / 2, y: (corners[0].y + corners[1].y) / 2 } },
+        { edge: "east" as const, mid: { x: (corners[1].x + corners[2].x) / 2, y: (corners[1].y + corners[2].y) / 2 } },
+        { edge: "south" as const, mid: { x: (corners[2].x + corners[3].x) / 2, y: (corners[2].y + corners[3].y) / 2 } },
+        { edge: "west" as const, mid: { x: (corners[3].x + corners[0].x) / 2, y: (corners[3].y + corners[0].y) / 2 } },
+      ];
+
+      for (const { edge, mid } of edgeMidpoints) {
+        const inset = {
+          x: center.x + (mid.x - center.x) * 0.7,
+          y: center.y + (mid.y - center.y) * 0.7,
+        };
+        expect(pickTileEdgeAtScreen(inset, baseProjection, cam, { cols, rows })).toEqual({
+          tile,
+          edge,
+        });
+      }
+
+      expect(
+        pickTileEdgeAtScreen({ x: Number.NaN, y: 10 }, baseProjection, cam, { cols, rows }),
+      ).toBeNull();
+    }
+  });
+
+  it("computes the map viewport above the footer and applies fit, min zoom, and pan clamps strictly inside it", () => {
+    expect(computeMapViewport(1440, 900, 52)).toEqual({ width: 1440, height: 848 });
+    expect(computeMapViewport(1024, 640, 52)).toEqual({ width: 1024, height: 588 });
+    expect(computeMapViewport(390, 700, 142)).toEqual({ width: 390, height: 558 });
+    expect(computeMapViewport(390, 100, 142)).toEqual({ width: 390, height: 1 });
+    expect(computeMapViewport(0, 0, -20)).toEqual({ width: 1, height: 1 });
+    expect(computeMapViewport(Number.NaN, Number.POSITIVE_INFINITY, Number.NaN)).toEqual({
+      width: 1,
+      height: 1,
+    });
+
+    const cases = [
+      { windowWidth: 1440, windowHeight: 900, footerHeight: 52 },
+      { windowWidth: 1024, windowHeight: 640, footerHeight: 52 },
+      { windowWidth: 390, windowHeight: 700, footerHeight: 142 },
+    ] as const;
+
+    for (const c of cases) {
+      const mapViewport = computeMapViewport(c.windowWidth, c.windowHeight, c.footerHeight);
+      const { fitted, fittedBounds, expectedFitZoom } = fitMapAtViewport(cols, rows, mapViewport);
+
+      // Zooming out clamps at whole-map fit for the reduced map viewport so no corner sits under the footer.
+      const zoomedOut = zoomCameraAtPoint(
+        DEFAULT_CAMERA_STATE,
+        0.05,
+        { x: mapViewport.width / 2, y: mapViewport.height / 2 },
+        fittedBounds,
+        mapViewport,
+      );
+      expect(zoomedOut.zoom).toBeCloseTo(expectedFitZoom, 6);
+      const fitProj = applyCameraToProjection(fitted, zoomedOut);
+      for (const corner of [
+        { x: 0, y: 0 },
+        { x: cols - 1, y: 0 },
+        { x: 0, y: rows - 1 },
+        { x: cols - 1, y: rows - 1 },
+      ] as const) {
+        assertTileInViewport(corner, fitProj, mapViewport);
+      }
+
+      // Extreme upward pan when zoomed in stops above the footer line (mapViewport.height).
+      const zoomedIn = zoomCameraAtPoint(
+        DEFAULT_CAMERA_STATE,
+        2.5,
+        { x: mapViewport.width / 2, y: mapViewport.height / 2 },
+        fittedBounds,
+        mapViewport,
+      );
+      const pannedUp = panCameraBy(zoomedIn, 0, -50_000, fittedBounds, mapViewport);
+      const padY = computeViewportEdgePadding(mapViewport.height);
+      const bottomEdgeY = fittedBounds.maxY * pannedUp.zoom + pannedUp.panY;
+      expect(bottomEdgeY).toBeCloseTo(mapViewport.height - padY, 4);
+      expect(bottomEdgeY).toBeLessThan(mapViewport.height);
     }
   });
 });

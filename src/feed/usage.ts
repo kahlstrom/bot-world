@@ -9,8 +9,9 @@ import type {
 
 const WEEKLY_USAGE_SLICE_NAME = "weekly-usage.cache";
 const WEEKLY_USAGE_SLICE_SUFFIX = ".weekly-usage.cache";
-const EXPECTED_SCHEMA_VERSION = 1;
+const SUPPORTED_SCHEMA_VERSIONS: ReadonlySet<number> = new Set([1, 2, 3]);
 const DEFAULT_USAGE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const CACHE_PERCENT_SCALE = 100;
 
 function isWeeklyUsageSliceKey(key: string): boolean {
   return (
@@ -64,7 +65,11 @@ function parseWeeklyUsagePayload(rawText: string): CachedWeeklyUsageEntry {
     return { status: "invalid" };
   }
 
-  if (!isRecord(parsed) || parsed.schemaVersion !== EXPECTED_SCHEMA_VERSION) {
+  if (
+    !isRecord(parsed) ||
+    typeof parsed.schemaVersion !== "number" ||
+    !SUPPORTED_SCHEMA_VERSIONS.has(parsed.schemaVersion)
+  ) {
     return { status: "invalid" };
   }
 
@@ -99,8 +104,8 @@ function parseWeeklyUsagePayload(rawText: string): CachedWeeklyUsageEntry {
     return { status: "invalid" };
   }
 
-  const percentUsed = parseOptionalFiniteNumber(usage.percentUsed, true);
-  if (!percentUsed.ok || percentUsed.value === null) {
+  const rawPercentUsed = parseOptionalFiniteNumber(usage.percentUsed, true);
+  if (!rawPercentUsed.ok || rawPercentUsed.value === null) {
     return { status: "invalid" };
   }
 
@@ -112,7 +117,7 @@ function parseWeeklyUsagePayload(rawText: string): CachedWeeklyUsageEntry {
   return {
     status: "valid",
     reading: {
-      percentUsed: percentUsed.value,
+      percentUsed: rawPercentUsed.value / CACHE_PERCENT_SCALE,
       nextResetMs: nextResetMs.value,
     },
     readAtMs: readAtMs.value,
@@ -147,8 +152,8 @@ function resolveFreshUsage(
 
 /**
  * Reads the newest `weekly-usage.cache` slice from Grok Bot's persistence directory
- * and extracts only `percentUsed` and `nextResetMs`. On-demand spend and all
- * other usage fields are ignored.
+ * and extracts only `percentUsed` (converted from the cache's 0-100 percent scale
+ * to a 0-1 fraction) and `nextResetMs`. All other usage fields are ignored.
  *
  * Returns `null` (never throws) when the directory or slice is missing, unreadable,
  * unparsable, uses an unsupported schema, or is stale (`expiresAtMs` in the past).

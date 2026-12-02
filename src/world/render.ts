@@ -31,12 +31,15 @@ import {
   applyCameraToProjection,
   camerasEqual,
   computeGridWorldBounds,
+  computeMapViewport,
   panCameraBy,
   pickTileAtScreen,
+  pickTileEdgeAtScreen,
   rebaseCameraOnResize,
   worldToScreen,
   zoomCameraAtPoint,
   type CameraState,
+  type PickedTileEdge,
   type ViewportSize,
   type WorldBounds,
 } from "./camera.ts";
@@ -61,6 +64,7 @@ import {
 } from "./grid.ts";
 import {
   buildZoneLabels,
+  buildZoneLookup,
   estimateTextWidth,
   layoutMarkerLabels,
   markerRadius,
@@ -87,6 +91,7 @@ import {
   DEFAULT_WORLD_LAYOUT,
   createWorldLayoutFromTownMap,
   placeBots,
+  type PlaceBotsOptions,
   type WorldLayout,
 } from "./placement.ts";
 import {
@@ -121,9 +126,15 @@ import {
   type LegendStateKey,
   type StateCueKind,
 } from "./theme.ts";
-import type { CompiledRoomDef, TileRect } from "./rooms.ts";
-import { DEFAULT_TOWN_MAP, isTileInRect, type TownMap } from "./townMap.ts";
-import { compileTownSpec, type TownSpec } from "./townSpec.ts";
+import type { CardinalDirection, TileRect } from "./rooms.ts";
+import { DEFAULT_TOWN_MAP, isTileInRect, townMapRegions, type TownMap } from "./townMap.ts";
+import {
+  compileFreeformTownSpec,
+  compileTownSpec,
+  isFreeformTownSpec,
+  type FreeformTownSpec,
+  type TownSpec,
+} from "./townSpec.ts";
 
 /** Minimal bot details passed to the in-world avatar editor (never includes peers or content). */
 export interface EditableBot {
@@ -132,17 +143,18 @@ export interface EditableBot {
   readonly appearance: AvatarAppearance;
 }
 
-/** Ghost footprint overlay rendered while hovering tiles in map-edit mode. */
+/** Ghost footprint overlay rendered while hovering tiles or tile edges in map-edit mode. */
 interface EditGhostOverlay {
   readonly rect: TileRect;
+  readonly edge?: CardinalDirection;
   readonly valid: boolean;
   readonly reason: string | null;
 }
 
 /** Pointer callbacks routed from the world canvas while map-edit mode is active. */
 interface EditPointerHandlers {
-  readonly onHoverTile: (tile: TileCoord | null) => void;
-  readonly onClickTile: (tile: TileCoord) => void;
+  readonly onHoverTile: (tile: TileCoord | null, edge?: CardinalDirection | null) => void;
+  readonly onClickTile: (tile: TileCoord, edge?: CardinalDirection) => void;
   readonly onDragTile: (tile: TileCoord) => void;
   readonly shouldDragPaintTile: (tile: TileCoord) => boolean;
 }
@@ -474,6 +486,36 @@ function formatPeersText(bot: WorldBot, rosterOnlyIds: ReadonlySet<string>): str
   return `with ${labels.slice(0, 2).join(", ")} +${labels.length - 2}`;
 }
 
+function buildLegendEntries(
+  bots: readonly Pick<WorldBot, "state">[],
+  feedStale: boolean,
+): readonly LegendEntry[] {
+  const stateCounts: Record<WorldBot["state"], number> = {
+    working: 0,
+    collaborating: 0,
+    waiting: 0,
+    idle: 0,
+    off: 0,
+  };
+  for (const bot of bots) {
+    stateCounts[bot.state] += 1;
+  }
+  return LEGEND_ORDER.map((key) => {
+    const visual = STATE_VISUALS[key];
+    const count = key === "feed-stale" ? null : stateCounts[key];
+    return {
+      key,
+      label: STATE_LABELS[key],
+      color: STATE_COLORS[key],
+      cue: visual.cue,
+      badgeText: visual.badgeText,
+      alpha: visual.alpha,
+      active: count === null ? feedStale : count > 0,
+      count,
+    };
+  });
+}
+
 function buildStaleBanner(snapshot: WorldSnapshot): StaleBannerModel | null {
   if (!snapshot.feedStale) {
     return null;
@@ -492,7 +534,11 @@ function resolveHomeOwnersByRoomId(
   bots: readonly Pick<WorldBot, "id" | "name">[] | null,
 ): ReadonlyMap<string, HomeOwnerLabel> {
   const owners = new Map<string, HomeOwnerLabel>();
-  if (townMap === null || townMap === undefined || townMap.homePlots.length === 0) {
+  if (townMap === null || townMap === undefined) {
+    return owners;
+  }
+  const homeRegions = townMapRegions(townMap).filter((region) => region.roomType === "home");
+  if (homeRegions.length === 0) {
     return owners;
   }
   const nameById = new Map<string, string>();
@@ -501,13 +547,15 @@ function resolveHomeOwnersByRoomId(
       nameById.set(bot.id, bot.name);
     }
   }
-  for (const plot of townMap.homePlots) {
+  const beds = townMap.furniture.filter((item) => item.kind === "bed");
+  for (const region of homeRegions) {
+    const bed = beds.find((item) => isTileInRect(item.origin, region.rect));
     const ownerName =
-      plot.assignedBotId !== undefined ? nameById.get(plot.assignedBotId)?.trim() : undefined;
+      bed?.assignedBotId !== undefined ? nameById.get(bed.assignedBotId)?.trim() : undefined;
     if (ownerName !== undefined && ownerName.length > 0) {
-      owners.set(plot.id, { text: ownerName, assigned: true });
+      owners.set(region.id, { text: ownerName, assigned: true });
     } else {
-      owners.set(plot.id, { text: UNASSIGNED_HOME_OWNER_TEXT, assigned: false });
+      owners.set(region.id, { text: UNASSIGNED_HOME_OWNER_TEXT, assigned: false });
     }
   }
   return owners;
@@ -533,8 +581,9 @@ export function buildWorldViewModel(
   projection: GridProjection,
   nowMs: number = Date.now(),
   precomputedZoneLabels?: readonly ZoneLabelModel[],
+  placementOptions?: PlaceBotsOptions,
 ): WorldViewModel {
-  const placed = placeBots(snapshot.bots, layout);
+  const placed = placeBots(snapshot.bots, layout, placementOptions);
   const zoneLabels =
     precomputedZoneLabels ??
     buildZoneLabels(
@@ -543,13 +592,6 @@ export function buildWorldViewModel(
       undefined,
       resolveHomeOwnersByRoomId(layout.townMap, snapshot.bots),
     );
-  const stateCounts: Record<WorldBot["state"], number> = {
-    working: 0,
-    collaborating: 0,
-    waiting: 0,
-    idle: 0,
-    off: 0,
-  };
 
   const homePlots: HomePlotModel[] = [];
   for (const entry of placed) {
@@ -566,7 +608,6 @@ export function buildWorldViewModel(
   const rosterOnlyIds = collectRosterOnlyIds(snapshot.bots);
   const markerById = new Map<string, BotMarkerModel>();
   const markers: BotMarkerModel[] = placed.map((entry) => {
-    stateCounts[entry.bot.state] += 1;
     const visual = STATE_VISUALS[entry.bot.state];
     const alpha = snapshot.feedStale
       ? visual.alpha * FEED_STALE_MARKER_ALPHA
@@ -624,20 +665,7 @@ export function buildWorldViewModel(
     }
   }
 
-  const legend: LegendEntry[] = LEGEND_ORDER.map((key) => {
-    const visual = STATE_VISUALS[key];
-    const count = key === "feed-stale" ? null : stateCounts[key];
-    return {
-      key,
-      label: STATE_LABELS[key],
-      color: STATE_COLORS[key],
-      cue: visual.cue,
-      badgeText: visual.badgeText,
-      alpha: visual.alpha,
-      active: count === null ? snapshot.feedStale : count > 0,
-      count,
-    };
-  });
+  const legend = buildLegendEntries(snapshot.bots, snapshot.feedStale);
 
   const parcelViews =
     snapshot.packages.length > 0 && layout.townMap !== undefined
@@ -812,20 +840,250 @@ function applyParcelPose(
 
 const LEGEND_ICON_RADIUS = 4.5;
 
-const HUD_PANEL_X = 16;
-const HUD_PANEL_Y = 16;
-const HUD_PANEL_WIDTH = 264;
-const HUD_ROW_HEIGHT = 24;
-const HUD_PADDING = 12;
-const HUD_HEADER_HEIGHT = 38;
-const HUD_BANNER_TOP_GAP = 8;
-const HUD_BANNER_PAD_X = 8;
-const HUD_BANNER_PAD_Y = 7;
+const FOOTER_PAD_X = 16;
+const FOOTER_PAD_Y = 10;
+const FOOTER_TITLE_TEXT = "BOT WORLD";
+const FOOTER_TITLE_FONT_SIZE = 11;
+const FOOTER_TITLE_LETTER_SPACING = 1.2;
+const FOOTER_UPDATED_FONT_SIZE = 11;
+const FOOTER_LEGEND_FONT_SIZE = 12;
+const FOOTER_HEADER_WIDTH = 104;
+const FOOTER_HEADER_GAP_X = 12;
+const FOOTER_HEADER_INLINE_UPDATED_GAP_X = 12;
+const FOOTER_HEADER_STACKED_LINE_HEIGHT = 16;
+const FOOTER_HEADER_STACKED_GAP_Y = 6;
+const FOOTER_ROW_HEIGHT = 22;
+const FOOTER_ROW_GAP_Y = 4;
+const FOOTER_ITEM_ICON_CENTER_X = 10;
+const FOOTER_ITEM_TEXT_OFFSET_X = 24;
+const FOOTER_ITEM_GAP_X = 10;
+const FOOTER_MIN_LEGEND_BLOCK_HEIGHT = 32;
+const FOOTER_ACTION_RESERVE_RIGHT = 116;
+const FOOTER_BANNER_PAD_X = 10;
+const FOOTER_BANNER_PAD_Y = 6;
+const FOOTER_BANNER_LINE_HEIGHT = 14;
+const FOOTER_BANNER_TITLE_GAP_X = 12;
+const FOOTER_BANNER_TITLE_GAP_Y = 3;
+const FOOTER_BANNER_GAP_Y = 8;
 
 const TOWN_LOAD_WARNING_BANNER: StaleBannerModel = {
   title: "SAVED TOWN NOT LOADED",
   reason: "The saved town could not be loaded. Showing the default town.",
 };
+
+interface FooterBannerPlacement {
+  readonly banner: StaleBannerModel;
+  readonly accentColor: number;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly textWidth: number;
+  readonly inlineReasonX: number | null;
+  readonly titleHeight: number;
+}
+
+interface FooterLayout {
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly titlePos: ScreenPoint;
+  readonly updatedPos: ScreenPoint;
+  readonly items: readonly ScreenPoint[];
+  readonly banners: readonly FooterBannerPlacement[];
+}
+
+function formatLegendEntryText(entry: LegendEntry): string {
+  const suffix = entry.count !== null ? ` (${entry.count})` : entry.active ? " — ACTIVE" : "";
+  return `${entry.label}${suffix}`;
+}
+
+function computeFooterLayout(
+  windowWidth: number,
+  windowHeight: number,
+  legend: readonly LegendEntry[],
+  staleBanner: StaleBannerModel | null,
+  townLoadWarning: boolean,
+): FooterLayout {
+  const safeWidth = Math.max(1, windowWidth);
+  const safeHeight = Math.max(1, windowHeight);
+
+  const activeBanners: { readonly banner: StaleBannerModel; readonly accentColor: number }[] = [];
+  if (staleBanner !== null) {
+    activeBanners.push({ banner: staleBanner, accentColor: STATE_COLORS["feed-stale"] });
+  }
+  if (townLoadWarning) {
+    activeBanners.push({
+      banner: TOWN_LOAD_WARNING_BANNER,
+      accentColor: STATE_COLORS.waiting,
+    });
+  }
+
+  const bannerWidth = Math.max(80, safeWidth - FOOTER_PAD_X * 2);
+  const bannerTextWidth = Math.max(40, bannerWidth - FOOTER_BANNER_PAD_X * 2);
+  const bannerMeasures = activeBanners.map(({ banner, accentColor }) => {
+    const titleSingleWidth = estimateTextWidth(banner.title, 11);
+    const reasonSingleWidth = estimateTextWidth(banner.reason, 11);
+    const fitsInline =
+      !banner.title.includes("\n") &&
+      !banner.reason.includes("\n") &&
+      titleSingleWidth + FOOTER_BANNER_TITLE_GAP_X + reasonSingleWidth <= bannerTextWidth;
+    if (fitsInline) {
+      return {
+        banner,
+        accentColor,
+        width: bannerWidth,
+        height: FOOTER_BANNER_PAD_Y * 2 + FOOTER_BANNER_LINE_HEIGHT,
+        textWidth: bannerTextWidth,
+        inlineReasonX: FOOTER_BANNER_PAD_X + titleSingleWidth + FOOTER_BANNER_TITLE_GAP_X,
+        titleHeight: FOOTER_BANNER_LINE_HEIGHT,
+      };
+    }
+    const titleHeight = estimateWrappedTextHeight(
+      banner.title,
+      11,
+      FOOTER_BANNER_LINE_HEIGHT,
+      bannerTextWidth,
+    );
+    const reasonHeight = estimateWrappedTextHeight(
+      banner.reason,
+      11,
+      FOOTER_BANNER_LINE_HEIGHT,
+      bannerTextWidth,
+    );
+    return {
+      banner,
+      accentColor,
+      width: bannerWidth,
+      height: FOOTER_BANNER_PAD_Y * 2 + titleHeight + FOOTER_BANNER_TITLE_GAP_Y + reasonHeight,
+      textWidth: bannerTextWidth,
+      inlineReasonX: null,
+      titleHeight,
+    };
+  });
+
+  let bannersTotalHeight = 0;
+  for (const measure of bannerMeasures) {
+    bannersTotalHeight += measure.height + FOOTER_BANNER_GAP_Y;
+  }
+
+  const contentLeft = FOOTER_PAD_X;
+  const contentRight = Math.max(contentLeft + 80, safeWidth - FOOTER_ACTION_RESERVE_RIGHT);
+  const availableWidth = contentRight - contentLeft;
+
+  const itemWidths = legend.map(
+    (entry) =>
+      FOOTER_ITEM_TEXT_OFFSET_X +
+      estimateTextWidth(formatLegendEntryText(entry), FOOTER_LEGEND_FONT_SIZE),
+  );
+  const totalItemsSingleRowWidth =
+    itemWidths.reduce((sum, width) => sum + width, 0) +
+    Math.max(0, itemWidths.length - 1) * FOOTER_ITEM_GAP_X;
+
+  const inlineItemsStartX = contentLeft + FOOTER_HEADER_WIDTH + FOOTER_HEADER_GAP_X;
+  const inlineAvailableWidth = contentRight - inlineItemsStartX;
+  const fitsSingleRowInline = totalItemsSingleRowWidth <= inlineAvailableWidth;
+
+  let relativeTitlePos: ScreenPoint;
+  let relativeUpdatedPos: ScreenPoint;
+  const relativeItems: ScreenPoint[] = [];
+  let legendBlockHeight: number;
+
+  if (fitsSingleRowInline) {
+    relativeTitlePos = { x: contentLeft, y: 1 };
+    relativeUpdatedPos = { x: contentLeft, y: 16 };
+    const rowY = Math.floor((FOOTER_MIN_LEGEND_BLOCK_HEIGHT - FOOTER_ROW_HEIGHT) / 2);
+    let cursorX = inlineItemsStartX;
+    for (const width of itemWidths) {
+      relativeItems.push({ x: cursorX, y: rowY });
+      cursorX += width + FOOTER_ITEM_GAP_X;
+    }
+    legendBlockHeight = FOOTER_MIN_LEGEND_BLOCK_HEIGHT;
+  } else {
+    const titleWidth = estimateTextWidth(
+      FOOTER_TITLE_TEXT,
+      FOOTER_TITLE_FONT_SIZE,
+      FOOTER_TITLE_LETTER_SPACING,
+    );
+    let headerHeight: number;
+    if (
+      titleWidth + FOOTER_HEADER_INLINE_UPDATED_GAP_X + FOOTER_HEADER_WIDTH <=
+      availableWidth
+    ) {
+      relativeTitlePos = { x: contentLeft, y: 1 };
+      relativeUpdatedPos = {
+        x: contentLeft + titleWidth + FOOTER_HEADER_INLINE_UPDATED_GAP_X,
+        y: 1,
+      };
+      headerHeight = FOOTER_HEADER_STACKED_LINE_HEIGHT;
+    } else {
+      relativeTitlePos = { x: contentLeft, y: 1 };
+      relativeUpdatedPos = { x: contentLeft, y: 16 };
+      headerHeight = 30;
+    }
+
+    const rowsStartY = headerHeight + FOOTER_HEADER_STACKED_GAP_Y;
+    let rowIndex = 0;
+    let cursorX = contentLeft;
+    let cursorY = rowsStartY;
+    for (const width of itemWidths) {
+      if (cursorX > contentLeft && cursorX + width > contentRight) {
+        rowIndex += 1;
+        cursorX = contentLeft;
+        cursorY = rowsStartY + rowIndex * (FOOTER_ROW_HEIGHT + FOOTER_ROW_GAP_Y);
+      }
+      relativeItems.push({ x: cursorX, y: cursorY });
+      cursorX += width + FOOTER_ITEM_GAP_X;
+    }
+    const rowCount = itemWidths.length > 0 ? rowIndex + 1 : 0;
+    const rowsHeight =
+      rowCount > 0 ? rowCount * FOOTER_ROW_HEIGHT + (rowCount - 1) * FOOTER_ROW_GAP_Y : 0;
+    legendBlockHeight = Math.max(
+      FOOTER_MIN_LEGEND_BLOCK_HEIGHT,
+      headerHeight + FOOTER_HEADER_STACKED_GAP_Y + rowsHeight,
+    );
+  }
+
+  const totalHeight = FOOTER_PAD_Y + bannersTotalHeight + legendBlockHeight + FOOTER_PAD_Y;
+  const footerY = safeHeight - totalHeight;
+
+  const banners: FooterBannerPlacement[] = [];
+  let bannerCursorY = footerY + FOOTER_PAD_Y;
+  for (const measure of bannerMeasures) {
+    banners.push({
+      banner: measure.banner,
+      accentColor: measure.accentColor,
+      x: FOOTER_PAD_X,
+      y: bannerCursorY,
+      width: measure.width,
+      height: measure.height,
+      textWidth: measure.textWidth,
+      inlineReasonX: measure.inlineReasonX,
+      titleHeight: measure.titleHeight,
+    });
+    bannerCursorY += measure.height + FOOTER_BANNER_GAP_Y;
+  }
+
+  const legendTopY = bannerCursorY;
+  return {
+    y: footerY,
+    width: safeWidth,
+    height: totalHeight,
+    titlePos: {
+      x: relativeTitlePos.x,
+      y: legendTopY + relativeTitlePos.y,
+    },
+    updatedPos: {
+      x: relativeUpdatedPos.x,
+      y: legendTopY + relativeUpdatedPos.y,
+    },
+    items: relativeItems.map((item) => ({
+      x: item.x,
+      y: legendTopY + item.y,
+    })),
+    banners,
+  };
+}
 
 function legendStateKey(legend: readonly LegendEntry[]): string {
   return legend
@@ -1134,6 +1392,7 @@ interface GroundDragState {
   lastY: number;
   moved: boolean;
   readonly editClickTile: TileCoord | null;
+  readonly editClickEdge: CardinalDirection | null;
 }
 
 interface EditDragStrokeState {
@@ -1203,6 +1462,7 @@ export class WorldRenderer {
   private readonly layout: WorldLayout;
   private readonly townMap: TownMap | null;
   private readonly benchSeatKeys: ReadonlySet<string>;
+  private readonly zoneIdByTileKey: ReadonlyMap<string, string>;
   private readonly root: Container;
   private readonly floorLayer: Container;
   private readonly floorGraphics: Graphics;
@@ -1232,7 +1492,8 @@ export class WorldRenderer {
   private packagePileLevel: PackagePileLevel = 0;
   private usageVaultNodes: Graphics[] = [];
   private usageVaultState: UsageVaultDisplayState = { kind: "unknown" };
-  private hoveredVaultRoom: CompiledRoomDef | null = null;
+  private hoveredVaultRoom: { readonly id: string; readonly rect: TileRect } | null = null;
+  private hoveredZoneId: string | null = null;
   private sceneEntries: SceneEntry[] = [];
   private readonly markerNodes = new Map<string, MarkerNodes>();
   private orderedMarkers: MarkerNodes[] = [];
@@ -1259,8 +1520,12 @@ export class WorldRenderer {
   private homeOwnersByRoomId: ReadonlyMap<string, HomeOwnerLabel>;
   private lastHomeOwnersKey: string;
   private zoneLabels: readonly ZoneLabelModel[];
-  private viewportWidth = 960;
-  private viewportHeight = 640;
+  private windowWidth = 960;
+  private windowHeight = 640;
+  private footerHeight = 0;
+  private lastFooterLayout: FooterLayout;
+  private lastLegendEntries: readonly LegendEntry[] = buildLegendEntries([], false);
+  private onFooterHeightChange: ((height: number) => void) | null = null;
   private lastSnapshot: WorldSnapshot | null = null;
   private lastUpdatedAgoText = "";
   private lastLegendKey: string | null = null;
@@ -1278,6 +1543,14 @@ export class WorldRenderer {
     this.advanceMotion(ticker.deltaMS);
   };
   private readonly onRootPointerDown = (event: FederatedPointerEvent): void => {
+    if (event.global.y >= this.getViewportSize().height) {
+      if (this.editMode) {
+        this.editPointerHandlers?.onHoverTile(null);
+      } else {
+        this.clearHoverPopups();
+      }
+      return;
+    }
     if (this.editMode) {
       if (!isCanvasPointerEvent(event)) {
         this.editPointerHandlers?.onHoverTile(null);
@@ -1293,18 +1566,19 @@ export class WorldRenderer {
           lastY: event.global.y,
           moved: false,
           editClickTile: null,
+          editClickEdge: null,
         };
         return;
       }
       if (event.button !== 0) {
         return;
       }
-      const picked = this.pickTileAt(event.global);
-      this.editPointerHandlers?.onHoverTile(picked);
-      if (picked !== null && this.editPointerHandlers?.shouldDragPaintTile(picked)) {
+      const picked = this.pickTileEdgeAt(event.global);
+      this.notifyEditHover(picked);
+      if (picked !== null && this.editPointerHandlers?.shouldDragPaintTile(picked.tile)) {
         this.editDragStroke.active = true;
-        this.editDragStroke.lastTileKey = tileKey(picked);
-        this.editPointerHandlers.onDragTile(picked);
+        this.editDragStroke.lastTileKey = tileKey(picked.tile);
+        this.editPointerHandlers.onDragTile(picked.tile);
         return;
       }
       this.suppressNextTap = false;
@@ -1315,7 +1589,8 @@ export class WorldRenderer {
         lastX: event.global.x,
         lastY: event.global.y,
         moved: false,
-        editClickTile: picked,
+        editClickTile: picked?.tile ?? null,
+        editClickEdge: picked?.edge ?? null,
       };
       return;
     }
@@ -1331,23 +1606,25 @@ export class WorldRenderer {
       lastY: event.global.y,
       moved: false,
       editClickTile: null,
+      editClickEdge: null,
     };
   };
   private readonly onRootPointerMove = (event: FederatedPointerEvent): void => {
     const x = event.global.x;
     const y = event.global.y;
+    const aboveFooter = y < this.getViewportSize().height;
     if (this.editMode && this.groundDrag === null) {
-      if (!isCanvasPointerEvent(event)) {
+      if (!isCanvasPointerEvent(event) || !aboveFooter) {
         this.editPointerHandlers?.onHoverTile(null);
         return;
       }
-      const picked = this.pickTileAt(event.global);
-      this.editPointerHandlers?.onHoverTile(picked);
+      const picked = this.pickTileEdgeAt(event.global);
+      this.notifyEditHover(picked);
       if (this.editDragStroke.active && picked !== null) {
-        const key = tileKey(picked);
+        const key = tileKey(picked.tile);
         if (key !== this.editDragStroke.lastTileKey) {
           this.editDragStroke.lastTileKey = key;
-          this.editPointerHandlers?.onDragTile(picked);
+          this.editPointerHandlers?.onDragTile(picked.tile);
         }
       }
       return;
@@ -1362,10 +1639,12 @@ export class WorldRenderer {
       return;
     }
     if (this.groundDrag === null) {
-      if (!isCanvasPointerEvent(event)) {
-        this.setHoveredVaultRoom(null);
+      if (!isCanvasPointerEvent(event) || !aboveFooter) {
+        this.clearHoverPopups();
       } else {
-        this.setHoveredVaultRoom(this.findUsageVaultRoomAtTile(this.pickTileAt(event.global)));
+        const tile = this.pickTileAt(event.global);
+        this.setHoveredVaultRoom(this.findUsageVaultRoomAtTile(tile));
+        this.setHoveredZoneId(this.findZoneIdAtTile(tile));
       }
       return;
     }
@@ -1375,7 +1654,7 @@ export class WorldRenderer {
       }
       this.groundDrag.moved = true;
       this.lastEmptyTap = null;
-      this.setHoveredVaultRoom(null);
+      this.clearHoverPopups();
       this.root.cursor = "grabbing";
       this.panBy(x - this.groundDrag.startX, y - this.groundDrag.startY);
       this.groundDrag.lastX = x;
@@ -1403,7 +1682,10 @@ export class WorldRenderer {
         this.suppressNextTap = true;
       } else if (this.editMode && drag.editClickTile !== null) {
         this.suppressNextTap = true;
-        this.editPointerHandlers?.onClickTile(drag.editClickTile);
+        this.editPointerHandlers?.onClickTile(
+          drag.editClickTile,
+          drag.editClickEdge ?? undefined,
+        );
       }
     }
     if (this.botPress !== null) {
@@ -1418,13 +1700,16 @@ export class WorldRenderer {
     }
   };
   private readonly onRootPointerLeave = (): void => {
-    this.setHoveredVaultRoom(null);
+    this.clearHoverPopups();
     if (this.editMode && !this.editDragStroke.active) {
       this.editPointerHandlers?.onHoverTile(null);
     }
   };
   private readonly onBackgroundTap = (event: FederatedPointerEvent): void => {
     if (this.editMode) {
+      return;
+    }
+    if (event.global.y >= this.getViewportSize().height) {
       return;
     }
     if (this.suppressNextTap) {
@@ -1484,22 +1769,30 @@ export class WorldRenderer {
     this.editDragStroke = sharedEditDragStroke ?? { active: false, lastTileKey: null };
     this.townMap = layout.townMap ?? null;
     this.benchSeatKeys = new Set(
-      this.townMap !== null
-        ? this.townMap.slots
-            .filter((slot) => slot.kind === "bench-seat")
-            .map((slot) => tileKey(slot.tile))
-        : layout.loungeSpots.map(tileKey),
+      layout.stations
+        .filter((station) => station.role === "rest")
+        .map((station) => tileKey(station.tile)),
     );
+    this.zoneIdByTileKey = buildZoneLookup(layout).idByTileKey;
     this.ticker = ticker ?? null;
     this.onSelectBot = onSelectBot ?? null;
     this.ownsSpriteCache = spriteCache === undefined;
     this.spriteCache = spriteCache ?? createAvatarSpriteCache();
     this.unsubscribeSpriteLoad = this.spriteCache.onBodyLoaded(this.onSpriteBodyLoaded);
+    this.lastFooterLayout = computeFooterLayout(
+      this.windowWidth,
+      this.windowHeight,
+      this.lastLegendEntries,
+      null,
+      false,
+    );
+    this.footerHeight = this.lastFooterLayout.height;
+    const initialMapViewport = this.getViewportSize();
     this.baseProjection = fitGridProjection(
       layout.cols,
       layout.rows,
-      this.viewportWidth,
-      this.viewportHeight,
+      initialMapViewport.width,
+      initialMapViewport.height,
     );
     this.worldBounds = computeGridWorldBounds(layout.cols, layout.rows, this.baseProjection);
     this.viewProjection = applyCameraToProjection(this.baseProjection, this.camera);
@@ -1520,26 +1813,24 @@ export class WorldRenderer {
 
     this.hudPanel = new Graphics();
     this.hudTitle = new Text({
-      text: "BOT WORLD",
+      text: FOOTER_TITLE_TEXT,
       style: {
         fontFamily: "system-ui, -apple-system, sans-serif",
-        fontSize: 11,
+        fontSize: FOOTER_TITLE_FONT_SIZE,
         fontWeight: "700",
-        letterSpacing: 1.2,
+        letterSpacing: FOOTER_TITLE_LETTER_SPACING,
         fill: ZONE_LABEL_COLOR,
       },
     });
-    this.hudTitle.position.set(HUD_PANEL_X + HUD_PADDING, HUD_PANEL_Y + HUD_PADDING);
 
     this.hudUpdatedText = new Text({
       text: "",
       style: {
         fontFamily: "system-ui, -apple-system, sans-serif",
-        fontSize: 11,
+        fontSize: FOOTER_UPDATED_FONT_SIZE,
         fill: ZONE_LABEL_COLOR,
       },
     });
-    this.hudUpdatedText.position.set(HUD_PANEL_X + HUD_PADDING, HUD_PANEL_Y + HUD_PADDING + 16);
 
     this.hudLegendRowsLayer = new Container();
     this.hudBannerLayer = new Container();
@@ -1550,6 +1841,8 @@ export class WorldRenderer {
       this.hudLegendRowsLayer,
       this.hudBannerLayer,
     );
+    this.positionFooterHeader(this.lastFooterLayout);
+    this.drawFooterPanel(this.lastFooterLayout, false);
 
     this.editOverlayLayer = new Container({ label: "edit-overlay-layer" });
     this.editGhostWorldLayer = new Container({ label: "edit-ghost-world" });
@@ -1614,7 +1907,7 @@ export class WorldRenderer {
       this.editOverlayLayer,
     );
     this.root.eventMode = "static";
-    this.root.hitArea = new Rectangle(0, 0, this.viewportWidth, this.viewportHeight);
+    this.root.hitArea = new Rectangle(0, 0, initialMapViewport.width, initialMapViewport.height);
     this.root.on("pointerdown", this.onRootPointerDown);
     this.root.on("pointermove", this.onRootPointerMove);
     this.root.on("pointerup", this.onRootPointerEnd);
@@ -1635,9 +1928,52 @@ export class WorldRenderer {
     return this.camera;
   }
 
+  /** Returns the current placed tile per bot id. */
+  getPlacedTiles(): ReadonlyMap<string, TileCoord> {
+    return this.placedByBotId;
+  }
+
+  /**
+   * Seeds last-known walkable bot tiles from a prior renderer (e.g. across a town-spec swap),
+   * optionally translating each coordinate by `offset` (for north/west town expands and cancels).
+   */
+  carryPlacedTilesFrom(
+    previousPlacedTiles: ReadonlyMap<string, TileCoord>,
+    offset: TileOffset = { dx: 0, dy: 0 },
+  ): void {
+    const carried = new Map<string, TileCoord>();
+    for (const [botId, tile] of previousPlacedTiles) {
+      const shifted: TileCoord =
+        offset.dx === 0 && offset.dy === 0
+          ? tile
+          : { x: tile.x + offset.dx, y: tile.y + offset.dy };
+      if (
+        shifted.x >= 0 &&
+        shifted.y >= 0 &&
+        shifted.x < this.layout.cols &&
+        shifted.y < this.layout.rows &&
+        (this.layout.walkableTiles === undefined ||
+          this.layout.walkableTiles.has(tileKey(shifted)))
+      ) {
+        carried.set(botId, shifted);
+      }
+    }
+    this.placedByBotId = carried;
+  }
+
   /** Returns the current fitted base projection before interactive camera pan/zoom. */
   getBaseProjection(): GridProjection {
     return this.baseProjection;
+  }
+
+  /** Returns the current height (in CSS px) reserved by the bottom footer legend bar. */
+  getFooterHeight(): number {
+    return this.footerHeight;
+  }
+
+  /** Registers a listener invoked whenever the bottom footer bar's height changes. */
+  setOnFooterHeightChange(listener: ((height: number) => void) | null): void {
+    this.onFooterHeightChange = listener;
   }
 
   /**
@@ -1648,13 +1984,14 @@ export class WorldRenderer {
   carryCameraFrom(
     previousCamera: CameraState,
     previousBaseProjection: GridProjection,
+    previousViewport: ViewportSize = this.getViewportSize(),
   ): void {
     const viewport = this.getViewportSize();
     const nextCamera = rebaseCameraOnResize({
       camera: previousCamera,
       previousBaseProjection,
       nextBaseProjection: this.baseProjection,
-      previousViewport: viewport,
+      previousViewport,
       nextViewport: viewport,
       nextBounds: this.worldBounds,
     });
@@ -1663,12 +2000,16 @@ export class WorldRenderer {
 
   /** Zooms the camera by multiplicative `factor` about `screenPoint`, re-laying out screen-space overlays. */
   zoomAt(factor: number, screenPoint: ScreenPoint): void {
+    const viewport = this.getViewportSize();
+    if (screenPoint.y >= viewport.height) {
+      return;
+    }
     const nextCamera = zoomCameraAtPoint(
       this.camera,
       factor,
       screenPoint,
       this.worldBounds,
-      this.getViewportSize(),
+      viewport,
     );
     this.setCamera(nextCamera);
   }
@@ -1692,18 +2033,46 @@ export class WorldRenderer {
 
   resize(width: number, height: number): void {
     const previousViewport = this.getViewportSize();
-    const previousBaseProjection = this.baseProjection;
+    const previousFooterHeight = this.footerHeight;
 
-    this.viewportWidth = Math.max(1, width);
-    this.viewportHeight = Math.max(1, height);
+    this.windowWidth = Math.max(1, width);
+    this.windowHeight = Math.max(1, height);
+    this.relayoutFooter();
+
+    this.applyMapViewportChange(previousViewport);
+    if (this.lastSnapshot !== null) {
+      this.render(this.lastSnapshot, this.currentNowMs);
+    }
+    if (this.footerHeight !== previousFooterHeight) {
+      this.onFooterHeightChange?.(this.footerHeight);
+    }
+  }
+
+  private relayoutFooter(): void {
+    const nextFooterLayout = computeFooterLayout(
+      this.windowWidth,
+      this.windowHeight,
+      this.lastLegendEntries,
+      this.lastStaleBanner,
+      this.townLoadWarning,
+    );
+    this.lastFooterLayout = nextFooterLayout;
+    this.footerHeight = nextFooterLayout.height;
+    this.positionFooterHeader(nextFooterLayout);
+    this.positionLegendRows(nextFooterLayout.items);
+    this.rebuildPanelAndBanner(nextFooterLayout, this.feedStale);
+  }
+
+  private applyMapViewportChange(previousViewport: ViewportSize): void {
+    const previousBaseProjection = this.baseProjection;
     const nextViewport = this.getViewportSize();
 
-    this.root.hitArea = new Rectangle(0, 0, this.viewportWidth, this.viewportHeight);
+    this.root.hitArea = new Rectangle(0, 0, nextViewport.width, nextViewport.height);
     this.baseProjection = fitGridProjection(
       this.layout.cols,
       this.layout.rows,
-      this.viewportWidth,
-      this.viewportHeight,
+      nextViewport.width,
+      nextViewport.height,
     );
     this.worldBounds = computeGridWorldBounds(
       this.layout.cols,
@@ -1724,9 +2093,6 @@ export class WorldRenderer {
     this.applyWorldLayerTransform();
     this.redrawEditGhost();
     this.redrawUsageTooltip();
-    if (this.lastSnapshot !== null) {
-      this.render(this.lastSnapshot, this.currentNowMs);
-    }
   }
 
   /** Picks the discrete map tile under `screenPoint` via the camera's `screenToTile`. */
@@ -1735,6 +2101,22 @@ export class WorldRenderer {
       cols: this.layout.cols,
       rows: this.layout.rows,
     });
+  }
+
+  /** Picks the discrete map tile and nearest cardinal edge under `screenPoint`. */
+  private pickTileEdgeAt(screenPoint: ScreenPoint): PickedTileEdge | null {
+    return pickTileEdgeAtScreen(screenPoint, this.baseProjection, this.camera, {
+      cols: this.layout.cols,
+      rows: this.layout.rows,
+    });
+  }
+
+  private notifyEditHover(picked: PickedTileEdge | null): void {
+    if (picked === null) {
+      this.editPointerHandlers?.onHoverTile(null);
+    } else {
+      this.editPointerHandlers?.onHoverTile(picked.tile, picked.edge);
+    }
   }
 
   /** Registers pointer callbacks for map-edit mode. */
@@ -1764,7 +2146,7 @@ export class WorldRenderer {
     this.groundDrag = null;
     if (enabled) {
       this.clearSelection();
-      this.setHoveredVaultRoom(null);
+      this.clearHoverPopups();
     } else {
       this.endEditDrag();
       this.setEditGhost(null);
@@ -1796,14 +2178,37 @@ export class WorldRenderer {
     }
   }
 
+  /** Computes and applies the footer height for `snapshot` before projection-dependent work. */
+  syncFooterForSnapshot(snapshot: WorldSnapshot): FooterLayout {
+    const nextLegend = buildLegendEntries(snapshot.bots, snapshot.feedStale);
+    const nextStaleBanner = buildStaleBanner(snapshot);
+    const nextFooterLayout = computeFooterLayout(
+      this.windowWidth,
+      this.windowHeight,
+      nextLegend,
+      nextStaleBanner,
+      this.townLoadWarning,
+    );
+    const previousFooterHeight = this.footerHeight;
+    if (nextFooterLayout.height !== previousFooterHeight) {
+      const previousViewport = this.getViewportSize();
+      this.footerHeight = nextFooterLayout.height;
+      this.applyMapViewportChange(previousViewport);
+      this.onFooterHeightChange?.(this.footerHeight);
+    }
+    return nextFooterLayout;
+  }
+
   render(snapshot: WorldSnapshot, nowMs: number = Date.now()): void {
+    const nextFooterLayout = this.syncFooterForSnapshot(snapshot);
+
     const nextHomeOwners = resolveHomeOwnersByRoomId(this.townMap, snapshot.bots);
     const nextHomeOwnersKey = homeOwnersStateKey(nextHomeOwners);
     if (nextHomeOwnersKey !== this.lastHomeOwnersKey) {
       this.homeOwnersByRoomId = nextHomeOwners;
       this.lastHomeOwnersKey = nextHomeOwnersKey;
       this.zoneLabels = this.computeZoneLabels();
-      drawZoneSigns(this.signLayer, this.zoneLabels);
+      drawZoneSigns(this.signLayer, this.visibleZoneLabels());
     }
 
     const view = buildWorldViewModel(
@@ -1812,6 +2217,7 @@ export class WorldRenderer {
       this.viewProjection,
       nowMs,
       this.zoneLabels,
+      this.placedByBotId.size > 0 ? { currentTiles: this.placedByBotId } : undefined,
     );
     this.lastSnapshot = snapshot;
     this.currentNowMs = nowMs;
@@ -1838,7 +2244,7 @@ export class WorldRenderer {
     this.syncPackagePile(view.packagesInFlight);
     this.syncUsageVault(snapshot.usage ?? null, nowMs);
     this.syncSceneWithLabelLayout();
-    this.drawLegend(view);
+    this.drawLegend(view, nextFooterLayout);
   }
 
   /** Refreshes the `"updated Ns ago"` HUD text and usage vault reset state in place. */
@@ -1862,9 +2268,17 @@ export class WorldRenderer {
       return;
     }
     this.townLoadWarning = visible;
-    if (this.lastSnapshot !== null) {
-      this.lastHudTownLoadWarning = visible;
-      this.rebuildPanelAndBanner(this.lastStaleBanner, this.feedStale);
+    const previousFooterHeight = this.footerHeight;
+    const previousViewport = this.getViewportSize();
+    this.lastHudTownLoadWarning = visible;
+    this.relayoutFooter();
+
+    if (this.footerHeight !== previousFooterHeight) {
+      this.applyMapViewportChange(previousViewport);
+      if (this.lastSnapshot !== null) {
+        this.render(this.lastSnapshot, this.currentNowMs);
+      }
+      this.onFooterHeightChange?.(this.footerHeight);
     }
   }
 
@@ -1881,6 +2295,7 @@ export class WorldRenderer {
     this.root.off("pointercancel", this.onRootPointerEnd);
     this.root.off("pointerleave", this.onRootPointerLeave);
     this.root.off("pointertap", this.onBackgroundTap);
+    this.onFooterHeightChange = null;
     this.editGhost = null;
     this.editPointerHandlers = null;
     this.selectedBotId = null;
@@ -1894,6 +2309,7 @@ export class WorldRenderer {
     this.usageVaultNodes = [];
     this.usageVaultState = { kind: "unknown" };
     this.hoveredVaultRoom = null;
+    this.hoveredZoneId = null;
     this.sceneEntries = [];
     this.markerNodes.clear();
     this.orderedMarkers = [];
@@ -1911,7 +2327,7 @@ export class WorldRenderer {
   }
 
   private getViewportSize(): ViewportSize {
-    return { width: this.viewportWidth, height: this.viewportHeight };
+    return computeMapViewport(this.windowWidth, this.windowHeight, this.footerHeight);
   }
 
   private computeZoneLabels(): readonly ZoneLabelModel[] {
@@ -1921,6 +2337,35 @@ export class WorldRenderer {
       this.getViewportSize(),
       this.homeOwnersByRoomId,
     );
+  }
+
+  private visibleZoneLabels(): readonly ZoneLabelModel[] {
+    if (this.editMode || this.hoveredZoneId === null) {
+      return [];
+    }
+    const match = this.zoneLabels.find((label) => label.id === this.hoveredZoneId);
+    return match !== undefined ? [match] : [];
+  }
+
+  private findZoneIdAtTile(tile: TileCoord | null): string | null {
+    if (tile === null) {
+      return null;
+    }
+    return this.zoneIdByTileKey.get(tileKey(tile)) ?? null;
+  }
+
+  private setHoveredZoneId(zoneId: string | null): void {
+    const nextId = this.editMode ? null : zoneId;
+    if (nextId === this.hoveredZoneId) {
+      return;
+    }
+    this.hoveredZoneId = nextId;
+    drawZoneSigns(this.signLayer, this.visibleZoneLabels());
+  }
+
+  private clearHoverPopups(): void {
+    this.setHoveredVaultRoom(null);
+    this.setHoveredZoneId(null);
   }
 
   private applyWorldLayerTransform(): void {
@@ -1961,18 +2406,38 @@ export class WorldRenderer {
     const fillColor = valid ? STATE_COLORS.idle : STATE_COLORS["feed-stale"];
     const strokeColor = valid ? EDIT_GHOST_VALID_STROKE : EDIT_GHOST_INVALID_STROKE;
 
-    this.editGhostGraphics
-      .poly([north.x, north.y, east.x, east.y, south.x, south.y, west.x, west.y])
-      .fill({ color: fillColor, alpha: valid ? 0.28 : 0.3 })
-      .stroke({ color: strokeColor, width: 2 * invZoom, alpha: 0.95 });
-
-    if (!valid) {
+    if (ghost.edge !== undefined) {
       this.editGhostGraphics
-        .moveTo(north.x, north.y)
-        .lineTo(south.x, south.y)
-        .moveTo(west.x, west.y)
-        .lineTo(east.x, east.y)
-        .stroke({ color: strokeColor, width: 1.5 * invZoom, alpha: 0.7 });
+        .poly([north.x, north.y, east.x, east.y, south.x, south.y, west.x, west.y])
+        .fill({ color: fillColor, alpha: 0.12 })
+        .stroke({ color: strokeColor, width: 1 * invZoom, alpha: 0.45 });
+
+      const edgeEndpoints =
+        ghost.edge === "north"
+          ? ([north, east] as const)
+          : ghost.edge === "east"
+            ? ([east, south] as const)
+            : ghost.edge === "south"
+              ? ([south, west] as const)
+              : ([west, north] as const);
+      this.editGhostGraphics
+        .moveTo(edgeEndpoints[0].x, edgeEndpoints[0].y)
+        .lineTo(edgeEndpoints[1].x, edgeEndpoints[1].y)
+        .stroke({ color: strokeColor, width: 4.5 * invZoom, alpha: 0.98 });
+    } else {
+      this.editGhostGraphics
+        .poly([north.x, north.y, east.x, east.y, south.x, south.y, west.x, west.y])
+        .fill({ color: fillColor, alpha: valid ? 0.28 : 0.3 })
+        .stroke({ color: strokeColor, width: 2 * invZoom, alpha: 0.95 });
+
+      if (!valid) {
+        this.editGhostGraphics
+          .moveTo(north.x, north.y)
+          .lineTo(south.x, south.y)
+          .moveTo(west.x, west.y)
+          .lineTo(east.x, east.y)
+          .stroke({ color: strokeColor, width: 1.5 * invZoom, alpha: 0.7 });
+      }
     }
 
     if (!valid && reason !== null && reason.trim().length > 0) {
@@ -1983,17 +2448,18 @@ export class WorldRenderer {
       const boxWidth = Math.max(80, estimatedLineWidth + EDIT_REASON_PAD_X * 2);
       const boxHeight = textHeight + EDIT_REASON_PAD_Y * 2;
 
+      const viewport = this.getViewportSize();
       const northScreen = worldToScreen(north, this.camera);
       const southScreen = worldToScreen(south, this.camera);
       const maxRight =
-        this.viewportWidth >= 640
-          ? Math.max(12, this.viewportWidth - EDIT_PANEL_RESERVE_RIGHT - boxWidth)
-          : Math.max(12, this.viewportWidth - boxWidth - 12);
+        viewport.width >= 640
+          ? Math.max(12, viewport.width - EDIT_PANEL_RESERVE_RIGHT - boxWidth)
+          : Math.max(12, viewport.width - boxWidth - 12);
       const boxX = Math.min(maxRight, Math.max(12, northScreen.x - boxWidth / 2));
       const preferredY = northScreen.y - boxHeight - EDIT_REASON_GAP_Y;
       const fallbackY = southScreen.y + EDIT_REASON_GAP_Y;
       const boxY = Math.min(
-        Math.max(12, this.viewportHeight - boxHeight - 12),
+        Math.max(12, viewport.height - boxHeight - 12),
         Math.max(12, preferredY >= 12 ? preferredY : fallbackY),
       );
 
@@ -2022,7 +2488,7 @@ export class WorldRenderer {
 
     if (zoomChanged) {
       this.zoneLabels = this.computeZoneLabels();
-      syncZoneSignPositions(this.signLayer, this.zoneLabels);
+      syncZoneSignPositions(this.signLayer, this.visibleZoneLabels());
       for (const nodes of this.orderedMarkers) {
         this.redrawMarkerCue(nodes);
       }
@@ -2041,7 +2507,7 @@ export class WorldRenderer {
         height: zone.rect.height,
       },
     }));
-    syncZoneSignPositions(this.signLayer, this.zoneLabels);
+    syncZoneSignPositions(this.signLayer, this.visibleZoneLabels());
 
     for (const nodes of this.orderedMarkers) {
       nodes.screen = { x: nodes.screen.x + dPanX, y: nodes.screen.y + dPanY };
@@ -2143,7 +2609,7 @@ export class WorldRenderer {
 
     this.rebuildSceneEntries();
     sortSceneEntries(this.sceneLayer, this.sceneEntries);
-    drawZoneSigns(this.signLayer, this.zoneLabels);
+    drawZoneSigns(this.signLayer, this.visibleZoneLabels());
   }
 
   private syncPackagePile(inFlightPackages: number): void {
@@ -2170,9 +2636,38 @@ export class WorldRenderer {
     }
   }
 
-  private findUsageVaultRoomAtTile(tile: TileCoord | null): CompiledRoomDef | null {
+  private findUsageVaultRoomAtTile(
+    tile: TileCoord | null,
+  ): { readonly id: string; readonly rect: TileRect } | null {
     if (tile === null || this.townMap === null) {
       return null;
+    }
+    const vaultItem = this.townMap.furniture.find(
+      (item) =>
+        item.kind === "usage-vault" &&
+        isTileInRect(tile, {
+          x: item.origin.x,
+          y: item.origin.y,
+          width: item.footprint.width,
+          height: item.footprint.height,
+        }),
+    );
+    if (vaultItem !== undefined) {
+      return {
+        id: vaultItem.id,
+        rect: {
+          x: vaultItem.origin.x,
+          y: vaultItem.origin.y,
+          width: vaultItem.footprint.width,
+          height: vaultItem.footprint.height,
+        },
+      };
+    }
+    const vaultRegion = this.townMap.regions?.find(
+      (region) => region.roomType === "usage-vault" && isTileInRect(tile, region.rect),
+    );
+    if (vaultRegion !== undefined) {
+      return { id: vaultRegion.id, rect: vaultRegion.rect };
     }
     return (
       this.townMap.rooms.find(
@@ -2181,7 +2676,9 @@ export class WorldRenderer {
     );
   }
 
-  private setHoveredVaultRoom(room: CompiledRoomDef | null): void {
+  private setHoveredVaultRoom(
+    room: { readonly id: string; readonly rect: TileRect } | null,
+  ): void {
     if (room?.id === this.hoveredVaultRoom?.id) {
       return;
     }
@@ -2222,12 +2719,13 @@ export class WorldRenderer {
     const centerScreen = worldToScreen(centerWorld, this.camera);
     const liftPx = 36 * worldScaleForProjection(this.viewProjection);
 
-    const maxX = Math.max(12, this.viewportWidth - boxWidth - 12);
+    const viewport = this.getViewportSize();
+    const maxX = Math.max(12, viewport.width - boxWidth - 12);
     const boxX = Math.min(maxX, Math.max(12, centerScreen.x - boxWidth / 2));
     const preferredY = centerScreen.y - liftPx - boxHeight - USAGE_TOOLTIP_GAP_Y;
     const fallbackY = centerScreen.y + liftPx * 0.6 + USAGE_TOOLTIP_GAP_Y;
     const boxY = Math.min(
-      Math.max(12, this.viewportHeight - boxHeight - 12),
+      Math.max(12, viewport.height - boxHeight - 12),
       Math.max(12, preferredY >= 12 ? preferredY : fallbackY),
     );
 
@@ -2930,20 +3428,59 @@ export class WorldRenderer {
     }
   }
 
-  private drawLegend(view: WorldViewModel): void {
+  private positionFooterHeader(layout: FooterLayout): void {
+    this.hudTitle.position.set(layout.titlePos.x, layout.titlePos.y);
+    this.hudUpdatedText.position.set(layout.updatedPos.x, layout.updatedPos.y);
+  }
+
+  private positionLegendRows(items: readonly ScreenPoint[]): void {
+    const children = this.hudLegendRowsLayer.children;
+    for (let index = 0; index < children.length; index += 1) {
+      const child = children[index];
+      const placement = items[index];
+      if (child !== undefined && placement !== undefined) {
+        child.position.set(placement.x, placement.y);
+      }
+    }
+  }
+
+  private drawFooterPanel(layout: FooterLayout, feedStale: boolean): void {
+    const borderHeight = feedStale ? 1.5 : 1;
+    const borderColor = feedStale ? STATE_COLORS["feed-stale"] : LEGEND_BORDER_COLOR;
+    this.hudPanel
+      .clear()
+      .rect(0, layout.y, layout.width, layout.height)
+      .fill({ color: LEGEND_BG_COLOR, alpha: 0.94 })
+      .rect(0, layout.y, layout.width, borderHeight)
+      .fill({ color: borderColor });
+  }
+
+  private drawLegend(view: WorldViewModel, footerLayout: FooterLayout): void {
     if (view.updatedAgoText !== this.lastUpdatedAgoText) {
       this.lastUpdatedAgoText = view.updatedAgoText;
       this.hudUpdatedText.text = view.updatedAgoText;
     }
 
+    const layoutChanged =
+      footerLayout.height !== this.lastFooterLayout.height ||
+      footerLayout.width !== this.lastFooterLayout.width ||
+      footerLayout.y !== this.lastFooterLayout.y;
+    this.lastFooterLayout = footerLayout;
+    this.lastLegendEntries = view.legend;
+
     const nextLegendKey = legendStateKey(view.legend);
     if (nextLegendKey !== this.lastLegendKey) {
       this.lastLegendKey = nextLegendKey;
-      this.rebuildLegendRows(view.legend);
+      this.rebuildLegendRows(view.legend, footerLayout.items);
+      this.positionFooterHeader(footerLayout);
+    } else if (layoutChanged) {
+      this.positionFooterHeader(footerLayout);
+      this.positionLegendRows(footerLayout.items);
     }
 
     const nextBannerKey = staleBannerStateKey(view.staleBanner);
     if (
+      layoutChanged ||
       nextBannerKey !== this.lastBannerKey ||
       view.feedStale !== this.lastHudFeedStale ||
       this.townLoadWarning !== this.lastHudTownLoadWarning
@@ -2955,19 +3492,25 @@ export class WorldRenderer {
       this.hudUpdatedText.style.fill = view.feedStale
         ? STATE_COLORS["feed-stale"]
         : ZONE_LABEL_COLOR;
-      this.rebuildPanelAndBanner(view.staleBanner, view.feedStale);
+      this.rebuildPanelAndBanner(footerLayout, view.feedStale);
     }
   }
 
-  private rebuildLegendRows(legend: readonly LegendEntry[]): void {
+  private rebuildLegendRows(
+    legend: readonly LegendEntry[],
+    placements: readonly ScreenPoint[],
+  ): void {
     clearContainer(this.hudLegendRowsLayer);
 
     legend.forEach((entry, index) => {
-      const rowY = HUD_PANEL_Y + HUD_PADDING + HUD_HEADER_HEIGHT + index * HUD_ROW_HEIGHT;
+      const placement = placements[index];
       const row = new Container();
+      if (placement !== undefined) {
+        row.position.set(placement.x, placement.y);
+      }
 
       const iconContainer = new Container();
-      iconContainer.position.set(HUD_PANEL_X + HUD_PADDING + 10, rowY + 9);
+      iconContainer.position.set(FOOTER_ITEM_ICON_CENTER_X, 10);
       iconContainer.alpha = entry.alpha;
       const iconGraphics = new Graphics();
       const iconBadge = createBadgeText();
@@ -2980,13 +3523,11 @@ export class WorldRenderer {
       iconContainer.addChild(iconGraphics, iconBadge);
       row.addChild(iconContainer);
 
-      const suffix =
-        entry.count !== null ? ` (${entry.count})` : entry.active ? " — ACTIVE" : "";
       const text = new Text({
-        text: `${entry.label}${suffix}`,
+        text: formatLegendEntryText(entry),
         style: {
           fontFamily: "system-ui, -apple-system, sans-serif",
-          fontSize: 12,
+          fontSize: FOOTER_LEGEND_FONT_SIZE,
           fontWeight: entry.key === "feed-stale" && entry.active ? "700" : "500",
           fill:
             entry.key === "feed-stale" && entry.active
@@ -2994,29 +3535,26 @@ export class WorldRenderer {
               : LABEL_TEXT_COLOR,
         },
       });
-      text.position.set(HUD_PANEL_X + HUD_PADDING + 26, rowY + 2);
+      text.position.set(FOOTER_ITEM_TEXT_OFFSET_X, 3);
       row.addChild(text);
 
       this.hudLegendRowsLayer.addChild(row);
     });
   }
 
-  private appendHudBanner(
-    bannerY: number,
-    banner: StaleBannerModel,
-    accentColor: number,
-  ): number {
-    const bannerWidth = HUD_PANEL_WIDTH - HUD_PADDING * 2;
-    const bannerTextWidth = bannerWidth - HUD_BANNER_PAD_X * 2;
-    const bannerLineHeight = 14;
+  private appendHudBanner(placement: FooterBannerPlacement): void {
+    const { banner, accentColor, x, y, width, height, textWidth, inlineReasonX, titleHeight } =
+      placement;
     const bannerTitleText = new Text({
       text: banner.title,
       style: {
         fontFamily: "system-ui, -apple-system, sans-serif",
         fontSize: 11,
-        lineHeight: bannerLineHeight,
+        lineHeight: FOOTER_BANNER_LINE_HEIGHT,
         fontWeight: "700",
         fill: accentColor,
+        wordWrap: inlineReasonX === null,
+        wordWrapWidth: textWidth,
       },
     });
     const bannerReasonText = new Text({
@@ -3024,80 +3562,181 @@ export class WorldRenderer {
       style: {
         fontFamily: "system-ui, -apple-system, sans-serif",
         fontSize: 11,
-        lineHeight: bannerLineHeight,
+        lineHeight: FOOTER_BANNER_LINE_HEIGHT,
         fill: LABEL_TEXT_COLOR,
-        wordWrap: true,
-        wordWrapWidth: bannerTextWidth,
+        wordWrap: inlineReasonX === null,
+        wordWrapWidth: textWidth,
       },
     });
-    const bannerTitleHeight = estimateWrappedTextHeight(
-      banner.title,
-      11,
-      bannerLineHeight,
-      bannerTextWidth,
-    );
-    const reasonH = estimateWrappedTextHeight(
-      banner.reason,
-      11,
-      bannerLineHeight,
-      bannerTextWidth,
-    );
-    const bannerBoxHeight = HUD_BANNER_PAD_Y * 2 + bannerTitleHeight + 3 + reasonH;
 
     const bannerBg = new Graphics();
     bannerBg
-      .roundRect(HUD_PANEL_X + HUD_PADDING, bannerY, bannerWidth, bannerBoxHeight, 6)
+      .roundRect(x, y, width, height, 6)
       .fill({ color: accentColor, alpha: 0.14 })
       .stroke({ color: accentColor, width: 1, alpha: 0.65 });
 
-    bannerTitleText.position.set(
-      HUD_PANEL_X + HUD_PADDING + HUD_BANNER_PAD_X,
-      bannerY + HUD_BANNER_PAD_Y,
-    );
-    bannerReasonText.position.set(
-      HUD_PANEL_X + HUD_PADDING + HUD_BANNER_PAD_X,
-      bannerY + HUD_BANNER_PAD_Y + bannerTitleHeight + 3,
-    );
+    bannerTitleText.position.set(x + FOOTER_BANNER_PAD_X, y + FOOTER_BANNER_PAD_Y);
+    if (inlineReasonX !== null) {
+      bannerReasonText.position.set(x + inlineReasonX, y + FOOTER_BANNER_PAD_Y);
+    } else {
+      bannerReasonText.position.set(
+        x + FOOTER_BANNER_PAD_X,
+        y + FOOTER_BANNER_PAD_Y + titleHeight + FOOTER_BANNER_TITLE_GAP_Y,
+      );
+    }
     this.hudBannerLayer.addChild(bannerBg, bannerTitleText, bannerReasonText);
-    return bannerBoxHeight;
   }
 
-  private rebuildPanelAndBanner(
-    staleBanner: StaleBannerModel | null,
-    feedStale: boolean,
-  ): void {
+  private rebuildPanelAndBanner(layout: FooterLayout, feedStale: boolean): void {
     clearContainer(this.hudBannerLayer);
 
-    let currentBottomY =
-      HUD_PANEL_Y + HUD_PADDING + HUD_HEADER_HEIGHT + LEGEND_ORDER.length * HUD_ROW_HEIGHT;
-
-    if (staleBanner !== null) {
-      const bannerY = currentBottomY + HUD_BANNER_TOP_GAP;
-      const boxHeight = this.appendHudBanner(bannerY, staleBanner, STATE_COLORS["feed-stale"]);
-      currentBottomY = bannerY + boxHeight;
+    for (const bannerPlacement of layout.banners) {
+      this.appendHudBanner(bannerPlacement);
     }
 
-    if (this.townLoadWarning) {
-      const bannerY = currentBottomY + HUD_BANNER_TOP_GAP;
-      const boxHeight = this.appendHudBanner(
-        bannerY,
-        TOWN_LOAD_WARNING_BANNER,
-        STATE_COLORS.waiting,
-      );
-      currentBottomY = bannerY + boxHeight;
-    }
-
-    const panelHeight = currentBottomY - HUD_PANEL_Y + HUD_PADDING;
-
-    this.hudPanel
-      .clear()
-      .roundRect(HUD_PANEL_X, HUD_PANEL_Y, HUD_PANEL_WIDTH, panelHeight, 8)
-      .fill({ color: LEGEND_BG_COLOR, alpha: 0.9 })
-      .stroke({
-        color: feedStale ? STATE_COLORS["feed-stale"] : LEGEND_BORDER_COLOR,
-        width: feedStale ? 1.5 : 1,
-      });
+    this.drawFooterPanel(layout, feedStale);
   }
+}
+
+interface TileOffset {
+  readonly dx: number;
+  readonly dy: number;
+}
+
+function nonGrassFloorBounds(map: TownMap): {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+  readonly count: number;
+} | null {
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = -1;
+  let maxY = -1;
+  let count = 0;
+  for (let y = 0; y < map.rows; y += 1) {
+    const row = map.floors[y];
+    if (row === undefined) {
+      continue;
+    }
+    for (let x = 0; x < map.cols; x += 1) {
+      const floor = row[x];
+      if (floor !== undefined && floor !== "grass") {
+        count += 1;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  return count > 0 ? { minX, minY, maxX, maxY, count } : null;
+}
+
+function inferTownMapTileOffset(
+  previousMap: TownMap | undefined,
+  nextMap: TownMap,
+): TileOffset | null {
+  if (previousMap === undefined) {
+    return null;
+  }
+  if (previousMap.cols === nextMap.cols && previousMap.rows === nextMap.rows) {
+    return { dx: 0, dy: 0 };
+  }
+
+  const dCols = nextMap.cols - previousMap.cols;
+  const dRows = nextMap.rows - previousMap.rows;
+  const minDx = Math.min(0, dCols);
+  const maxDx = Math.max(0, dCols);
+  const minDy = Math.min(0, dRows);
+  const maxDy = Math.max(0, dRows);
+  const isValidShift = (dx: number, dy: number): boolean =>
+    dx >= minDx && dx <= maxDx && dy >= minDy && dy <= maxDy;
+
+  let agreedOffset: TileOffset | null = null;
+  const recordAnchorDelta = (dx: number, dy: number): boolean => {
+    if (!isValidShift(dx, dy)) {
+      return false;
+    }
+    if (agreedOffset === null) {
+      agreedOffset = { dx, dy };
+      return true;
+    }
+    return agreedOffset.dx === dx && agreedOffset.dy === dy;
+  };
+
+  const nextFurnitureById = new Map(nextMap.furniture.map((item) => [item.id, item]));
+  for (const prevItem of previousMap.furniture) {
+    const nextItem = nextFurnitureById.get(prevItem.id);
+    if (nextItem === undefined || nextItem.kind !== prevItem.kind) {
+      continue;
+    }
+    if (
+      !recordAnchorDelta(
+        nextItem.origin.x - prevItem.origin.x,
+        nextItem.origin.y - prevItem.origin.y,
+      )
+    ) {
+      return null;
+    }
+  }
+
+  const nextRegionsById = new Map(townMapRegions(nextMap).map((region) => [region.id, region]));
+  for (const prevRegion of townMapRegions(previousMap)) {
+    const nextRegion = nextRegionsById.get(prevRegion.id);
+    if (
+      nextRegion === undefined ||
+      nextRegion.rect.width !== prevRegion.rect.width ||
+      nextRegion.rect.height !== prevRegion.rect.height
+    ) {
+      continue;
+    }
+    if (
+      !recordAnchorDelta(
+        nextRegion.rect.x - prevRegion.rect.x,
+        nextRegion.rect.y - prevRegion.rect.y,
+      )
+    ) {
+      return null;
+    }
+  }
+
+  if (agreedOffset !== null) {
+    return agreedOffset;
+  }
+
+  // Fallback for itemless/regionless freeform towns: match an exact non-grass floor translation.
+  const prevBounds = nonGrassFloorBounds(previousMap);
+  const nextBounds = nonGrassFloorBounds(nextMap);
+  if (
+    prevBounds === null ||
+    nextBounds === null ||
+    prevBounds.count !== nextBounds.count ||
+    prevBounds.maxX - prevBounds.minX !== nextBounds.maxX - nextBounds.minX ||
+    prevBounds.maxY - prevBounds.minY !== nextBounds.maxY - nextBounds.minY
+  ) {
+    return null;
+  }
+  const dx = nextBounds.minX - prevBounds.minX;
+  const dy = nextBounds.minY - prevBounds.minY;
+  if (!isValidShift(dx, dy)) {
+    return null;
+  }
+  for (let y = prevBounds.minY; y <= prevBounds.maxY; y += 1) {
+    const prevRow = previousMap.floors[y];
+    const nextRow = nextMap.floors[y + dy];
+    if (prevRow === undefined || nextRow === undefined) {
+      return null;
+    }
+    for (let x = prevBounds.minX; x <= prevBounds.maxX; x += 1) {
+      const prevFloor = prevRow[x];
+      if (prevFloor !== undefined && prevFloor !== "grass" && nextRow[x + dx] !== prevFloor) {
+        return null;
+      }
+    }
+  }
+  return { dx, dy };
 }
 
 function townMapFingerprint(map: TownMap): string {
@@ -3106,11 +3745,13 @@ function townMapFingerprint(map: TownMap): string {
     rows: map.rows,
     floorAscii: map.floorAscii,
     campus: map.campus,
-    homePlots: map.homePlots,
     buildings: map.buildings,
     rooms: map.rooms,
     furniture: map.furniture,
     slots: map.slots,
+    ...(map.wallSegments !== undefined ? { wallSegments: map.wallSegments } : {}),
+    ...(map.doors !== undefined ? { doors: map.doors } : {}),
+    ...(map.regions !== undefined ? { regions: map.regions } : {}),
   });
 }
 
@@ -3139,6 +3780,8 @@ export class DynamicWorldRenderer {
   private readonly editDragStroke: EditDragStrokeState = { active: false, lastTileKey: null };
   private lastSnapshot: WorldSnapshot | null = null;
   private lastNowMs: number | undefined = undefined;
+  private onFooterHeightChange: ((height: number) => void) | null = null;
+  private lastReportedFooterHeight: number | null = null;
   private disposed = false;
 
   constructor(
@@ -3154,6 +3797,14 @@ export class DynamicWorldRenderer {
     this.spriteCache = spriteCache ?? createAvatarSpriteCache();
     this.layout = DEFAULT_WORLD_LAYOUT;
     this.renderer = this.createRenderer(this.layout);
+  }
+
+  private emitFooterHeight(height: number): void {
+    if (this.disposed || height === this.lastReportedFooterHeight) {
+      return;
+    }
+    this.lastReportedFooterHeight = height;
+    this.onFooterHeightChange?.(height);
   }
 
   private createRenderer(layout: WorldLayout): WorldRenderer {
@@ -3172,6 +3823,9 @@ export class DynamicWorldRenderer {
     if (this.townLoadWarning) {
       next.setTownLoadWarning(true);
     }
+    next.setOnFooterHeightChange((height) => {
+      this.emitFooterHeight(height);
+    });
     if (this.editPointerHandlers !== null) {
       next.setEditPointerHandlers(this.editPointerHandlers);
     }
@@ -3184,8 +3838,11 @@ export class DynamicWorldRenderer {
     return next;
   }
 
-  private compileMapForSpec(spec: TownSpec | null): TownMap {
-    return spec === null ? DEFAULT_TOWN_MAP : compileTownSpec(spec);
+  private compileMapForSpec(spec: TownSpec | FreeformTownSpec | null): TownMap {
+    if (spec === null) {
+      return DEFAULT_TOWN_MAP;
+    }
+    return isFreeformTownSpec(spec) ? compileFreeformTownSpec(spec) : compileTownSpec(spec);
   }
 
   private swapToTownMap(nextMap: TownMap, activeSnapshot: WorldSnapshot | null): boolean {
@@ -3194,13 +3851,28 @@ export class DynamicWorldRenderer {
     if (nextKey === this.compiledMapKey) {
       return false;
     }
+    const previousMap = this.layout.townMap;
     const previousCamera = this.renderer.getCamera();
     const previousBaseProjection = this.renderer.getBaseProjection();
+    const previousViewport = computeMapViewport(
+      this.viewportWidth,
+      this.viewportHeight,
+      this.renderer.getFooterHeight(),
+    );
+    const previousPlacedTiles = this.renderer.getPlacedTiles();
+    const tileOffset = inferTownMapTileOffset(previousMap, nextMap);
     this.renderer.destroy();
     this.layout = createWorldLayoutFromTownMap(nextMap);
     this.compiledMapKey = nextKey;
     this.renderer = this.createRenderer(this.layout);
-    this.renderer.carryCameraFrom(previousCamera, previousBaseProjection);
+    if (activeSnapshot !== null) {
+      this.renderer.syncFooterForSnapshot(activeSnapshot);
+    }
+    this.emitFooterHeight(this.renderer.getFooterHeight());
+    this.renderer.carryCameraFrom(previousCamera, previousBaseProjection, previousViewport);
+    if (tileOffset !== null) {
+      this.renderer.carryPlacedTilesFrom(previousPlacedTiles, tileOffset);
+    }
     if (
       this.selectedBotId !== null &&
       (activeSnapshot === null ||
@@ -3217,7 +3889,7 @@ export class DynamicWorldRenderer {
    * Replaces the active town specification (`null` restores the default 24x24 town)
    * and skips rebuilding when the compiled map is unchanged.
    */
-  setTownSpec(spec: TownSpec | null): void {
+  setTownSpec(spec: TownSpec | FreeformTownSpec | null): void {
     if (this.disposed) {
       return;
     }
@@ -3235,6 +3907,17 @@ export class DynamicWorldRenderer {
     }
     this.townLoadWarning = visible;
     this.renderer.setTownLoadWarning(visible);
+  }
+
+  /** Returns the current height (in CSS px) reserved by the bottom footer legend bar. */
+  getFooterHeight(): number {
+    return this.renderer.getFooterHeight();
+  }
+
+  /** Registers a listener invoked whenever the bottom footer bar's height changes. */
+  setOnFooterHeightChange(listener: ((height: number) => void) | null): void {
+    this.onFooterHeightChange = listener;
+    this.lastReportedFooterHeight = listener === null ? null : this.renderer.getFooterHeight();
   }
 
   resize(width: number, height: number): void {
@@ -3311,6 +3994,8 @@ export class DynamicWorldRenderer {
       return;
     }
     this.disposed = true;
+    this.onFooterHeightChange = null;
+    this.lastReportedFooterHeight = null;
     this.renderer.destroy();
     if (this.ownsSpriteCache) {
       this.spriteCache.destroy();

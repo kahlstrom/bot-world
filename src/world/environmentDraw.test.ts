@@ -1,4 +1,8 @@
-import { Container, Graphics, Sprite, Text } from "pixi.js";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { URL, fileURLToPath } from "node:url";
+import { Container, EventBoundary, FederatedPointerEvent, Graphics, Sprite, Text } from "pixi.js";
 import { describe, expect, it } from "vitest";
 import { createControlledSpriteCache } from "../../test/support/avatarSpriteFixtures.ts";
 import {
@@ -18,15 +22,18 @@ import {
 } from "../../test/support/townFixtures.ts";
 import type { WorldBot } from "../server/server.ts";
 import type { AvatarAppearance } from "../shared/avatar.ts";
+import { isRecord } from "../shared/isRecord.ts";
 import { formatAvatarBodyId, type AvatarBodyKey } from "./avatarArtSpec.ts";
 import {
   applyCameraToProjection,
   clampCameraPan,
   computeGridWorldBounds,
+  worldToScreen,
   type ViewportSize,
 } from "./camera.ts";
 import {
   buildEnvironmentSceneEntries,
+  deriveFloorColorPalette,
   drawTownFloors,
   sortSceneEntries,
   type SceneEntry,
@@ -35,11 +42,13 @@ import {
   depthSortKey,
   fitGridProjection,
   tileDiamondPoints,
+  tileKey,
   tileToScreen,
   worldScaleForProjection,
   type GridProjection,
 } from "./grid.ts";
 import { buildZoneLabels, layoutMarkerLabels, rectsIntersect, type LabelRect } from "./labelLayout.ts";
+import { EDITOR_ITEM_PALETTE } from "./mapEditor.ts";
 import {
   DEFAULT_WORLD_LAYOUT,
   createWorldLayoutFromTownMap,
@@ -57,7 +66,15 @@ import {
   packagePileLevel,
 } from "./propDraw.ts";
 import { WorldRenderer, buildWorldViewModel } from "./render.ts";
-import type { TileRect } from "./rooms.ts";
+import {
+  FLOOR_CATALOG,
+  FLOOR_MATERIALS,
+  ITEM_CATALOG,
+  WALL_PALETTE_KEYS,
+  type FloorTileLook,
+  type TileRect,
+  type WallPaletteKey,
+} from "./rooms.ts";
 import {
   CAMPUS_FLOOR_BORDER_COLOR,
   CAMPUS_TRIM_ACCENT_COLOR,
@@ -72,7 +89,17 @@ import {
   type FloorKind,
   type FurnitureItem,
 } from "./townMap.ts";
-import { DEFAULT_TOWN_SPEC, compileTownSpec, roomRect } from "./townSpec.ts";
+import {
+  DEFAULT_FREEFORM_TOWN_SPEC,
+  DEFAULT_TOWN_SPEC,
+  compileFreeformTownSpec,
+  compileTownSpec,
+  migrateTownSpecToFreeform,
+  roomRect,
+  validateFreeformTownSpec,
+  type FloorTileSpec,
+  type FreeformTownSpec,
+} from "./townSpec.ts";
 
 const UNIT_PROJECTION: GridProjection = {
   tileWidth: 64,
@@ -111,27 +138,61 @@ function getLayers(stage: Container): {
   return { root, floorLayer, linkLayer, sceneLayer, leaderLayer, signLayer, labelLayer, hudLayer };
 }
 
-function singleFloorLayout(kind: FloorKind, cols = 1, rows = 1): WorldLayout {
+function collectSceneTextNodes(node: Container): Text[] {
+  const found: Text[] = [];
+  if (node instanceof Text) {
+    found.push(node);
+  }
+  for (const child of node.children) {
+    found.push(...collectSceneTextNodes(child));
+  }
+  return found;
+}
+
+function singleFloorLayout(
+  kind: FloorKind,
+  cols = 1,
+  rows = 1,
+  look?: FloorTileLook,
+): WorldLayout {
   const floorRow = Array.from({ length: cols }, () => kind);
   const floors = Array.from({ length: rows }, () => floorRow);
-  return {
+  let floorLooks: Record<string, FloorTileLook> | undefined;
+  if (look !== undefined) {
+    floorLooks = {};
+    for (let y = 0; y < rows; y += 1) {
+      for (let x = 0; x < cols; x += 1) {
+        floorLooks[tileKey({ x, y })] = look;
+      }
+    }
+  }
+  return createWorldLayoutFromTownMap({
+    ...FULL_CATALOG_TOWN_MAP,
     cols,
     rows,
-    zones: [],
-    workTiles: [{ x: 0, y: 0 }],
-    loungeTiles: [{ x: 0, y: 0 }],
-    loungeSpots: [{ x: 0, y: 0 }],
-    homeTiles: [{ x: 0, y: 0 }],
-    townMap: {
-      ...FULL_CATALOG_TOWN_MAP,
-      cols,
-      rows,
-      floors,
-      buildings: [],
-      furniture: [],
-      slots: [],
-    },
-  };
+    floors,
+    buildings: [],
+    rooms: [],
+    regions: [],
+    furniture: [],
+    slots: [],
+    ...(floorLooks !== undefined ? { floorLooks } : {}),
+  });
+}
+
+function hoverRendererTile(
+  root: Container,
+  renderer: WorldRenderer,
+  tile: { readonly x: number; readonly y: number },
+  boundary: EventBoundary = new EventBoundary(root),
+): void {
+  const screen = worldToScreen(
+    tileToScreen(tile, renderer.getBaseProjection()),
+    renderer.getCamera(),
+  );
+  const moveEvent = new FederatedPointerEvent(boundary);
+  moveEvent.global.set(screen.x, screen.y);
+  root.emit("pointermove", moveEvent);
 }
 
 describe("environment floors and zone signs", () => {
@@ -208,9 +269,18 @@ describe("environment floors and zone signs", () => {
         expect(floorFills.has(oldStyle.fill)).toBe(false);
       }
 
-      // Zone names become 17 small signs: Office, Meeting, Park, Home 1..8, and the 6 civic buildings.
-      expect(signLayer.children).toHaveLength(17);
-      const signTexts = signLayer.children.map((sign) => {
+      // Zone signs are hidden at rest and each of the 17 labeled regions reveals only its own sign on hover.
+      expect(signLayer.children).toHaveLength(0);
+      const boundary = new EventBoundary(root);
+      const signTexts = FULL_CATALOG_WORLD_LAYOUT.zones.map((zone) => {
+        const sampleTile = zone.tiles[0];
+        if (sampleTile === undefined) {
+          throw new Error(`Expected at least one tile in zone ${zone.id}`);
+        }
+        hoverRendererTile(root, renderer, sampleTile, boundary);
+
+        expect(signLayer.children).toHaveLength(1);
+        const sign = signLayer.children[0];
         if (!(sign instanceof Container)) {
           throw new Error("Expected sign Container");
         }
@@ -220,6 +290,8 @@ describe("environment floors and zone signs", () => {
         }
         return textNode.text;
       });
+      root.emit("pointerleave", new FederatedPointerEvent(boundary));
+      expect(signLayer.children).toHaveLength(0);
       expect(signTexts).toEqual([
         "Office",
         "Meeting",
@@ -371,6 +443,7 @@ describe("cut-away walls and procedural props", () => {
       "plant",
       "water-cooler",
       "fountain",
+      "bench-seat",
       "tree",
       "lamp-post",
       "flower-bed",
@@ -385,16 +458,24 @@ describe("cut-away walls and procedural props", () => {
       "sorting-counter",
       "package-pile",
       "cafe-counter",
+      "snack-counter",
+      "food-counter",
       "cafe-table",
       "review-table",
       "stamp-desk",
       "bookshelf",
       "reading-table",
+      "reading-chair",
       "clock-tower",
       "weight-rack",
       "treadmill",
       "weight-bench",
+      "chair",
+      "waiting-chair",
+      "waiting-sofa",
+      "usage-vault",
     ];
+    expect(new Set(allKinds)).toEqual(new Set(Object.keys(ITEM_CATALOG)));
 
     const signatureByKind = new Map<FurnitureItem["kind"], string>();
     const fillsByKind = new Map<FurnitureItem["kind"], readonly number[]>();
@@ -404,18 +485,21 @@ describe("cut-away walls and procedural props", () => {
         kind,
         origin: { x: 2, y: 2 },
         footprint:
-          kind === "meeting-table" || kind === "fountain" || kind === "review-table"
-            ? { width: 2, height: 2 }
-            : kind === "bed"
-              ? { width: 1, height: 2 }
-              : kind === "sofa" ||
-                  kind === "whiteboard" ||
-                  kind === "mail-cubbies" ||
-                  kind === "package-pile" ||
-                  kind === "bookshelf" ||
-                  kind === "weight-rack"
-                ? { width: 2, height: 1 }
-                : { width: 1, height: 1 },
+          kind === "usage-vault"
+            ? { width: 4, height: 4 }
+            : kind === "meeting-table" || kind === "fountain" || kind === "review-table"
+              ? { width: 2, height: 2 }
+              : kind === "bed"
+                ? { width: 1, height: 2 }
+                : kind === "sofa" ||
+                    kind === "waiting-sofa" ||
+                    kind === "whiteboard" ||
+                    kind === "mail-cubbies" ||
+                    kind === "package-pile" ||
+                    kind === "bookshelf" ||
+                    kind === "weight-rack"
+                  ? { width: 2, height: 1 }
+                  : { width: 1, height: 1 },
         facing:
           kind === "desk" ||
           kind === "sorting-counter" ||
@@ -443,13 +527,17 @@ describe("cut-away walls and procedural props", () => {
     // Every furniture kind has its own distinct procedural drawing (no fallbacks to existing props or generic boxes).
     expect(new Set(signatureByKind.values()).size).toBe(allKinds.length);
 
-    // Distinct recognizable color cues for each of the 6 civic furniture kinds.
+    // Distinct recognizable color cues for each of the civic and new role/decor furniture kinds.
     expect(fillsByKind.get("mail-cubbies")).toContain(0xf8fafc);
     expect(fillsByKind.get("mail-cubbies")).toContain(0x3b2618);
     expect(fillsByKind.get("sorting-counter")).toContain(0xd4a373);
     expect(fillsByKind.get("sorting-counter")).toContain(0xf8fafc);
     expect(fillsByKind.get("cafe-counter")).toContain(0xf5efe6);
     expect(fillsByKind.get("cafe-counter")).toContain(0xf59e0b);
+    expect(fillsByKind.get("snack-counter")).toContain(0xf472b6);
+    expect(fillsByKind.get("snack-counter")).toContain(0xe11d48);
+    expect(fillsByKind.get("food-counter")).toContain(0x15803d);
+    expect(fillsByKind.get("food-counter")).toContain(0xeab308);
     expect(fillsByKind.get("cafe-table")).toContain(0xfef3c7);
     expect(fillsByKind.get("cafe-table")).toContain(0x5c3a21);
     expect(fillsByKind.get("review-table")).toContain(0x1e6b5e);
@@ -460,6 +548,12 @@ describe("cut-away walls and procedural props", () => {
     expect(fillsByKind.get("bookshelf")).toContain(0x1d4ed8);
     expect(fillsByKind.get("reading-table")).toContain(0x166534);
     expect(fillsByKind.get("reading-table")).toContain(0x10b981);
+    expect(fillsByKind.get("reading-chair")).toContain(0xa3324b);
+    expect(fillsByKind.get("reading-chair")).toContain(0xfef3c7);
+    expect(fillsByKind.get("waiting-chair")).toContain(0x5c4f7a);
+    expect(fillsByKind.get("waiting-chair")).toContain(STATE_COLORS.waiting);
+    expect(fillsByKind.get("waiting-sofa")).toContain(0x5c4f7a);
+    expect(fillsByKind.get("waiting-sofa")).toContain(STATE_COLORS.waiting);
     expect(fillsByKind.get("clock-tower")).toContain(0xfefce8);
     expect(fillsByKind.get("clock-tower")).toContain(0xfbbf24);
     expect(fillsByKind.get("weight-rack")).toContain(0xdc2626);
@@ -484,13 +578,13 @@ describe("cut-away walls and procedural props", () => {
     expect(deskFills).toContain(0x7dd3fc);
     deskG.destroy();
 
-    // Seat props draw office chairs, library reading chairs, and park benches with #0F172A outlines.
+    // Seat props draw office chairs, waiting chairs, and park benches with #0F172A outlines.
     for (const slot of FULL_CATALOG_TOWN_MAP.slots) {
       if (
         slot.kind !== "desk-seat" &&
         slot.kind !== "meeting-seat" &&
         slot.kind !== "bench-seat" &&
-        slot.kind !== "library-seat"
+        slot.kind !== "ceo-chair-seat"
       ) {
         continue;
       }
@@ -501,14 +595,14 @@ describe("cut-away walls and procedural props", () => {
       g.destroy();
     }
 
-    // Full scene includes every furniture item, every office/meeting/library chair, and every park bench.
+    // Full scene includes every furniture item, every office/meeting/waiting chair, and every park bench.
     const entries = buildEnvironmentSceneEntries(FULL_CATALOG_WORLD_LAYOUT, UNIT_PROJECTION);
     const propEntries = entries.filter((e) => e.id.startsWith("prop:"));
     const chairEntries = entries.filter((e) => e.id.startsWith("chair:"));
     const benchEntries = entries.filter((e) => e.id.startsWith("bench:"));
 
     const expectedChairCount = FULL_CATALOG_TOWN_MAP.slots.filter(
-      (s) => s.kind === "desk-seat" || s.kind === "meeting-seat" || s.kind === "library-seat",
+      (s) => s.kind === "desk-seat" || s.kind === "meeting-seat" || s.kind === "ceo-chair-seat",
     ).length;
     const expectedBenchCount = FULL_CATALOG_TOWN_MAP.slots.filter((s) => s.kind === "bench-seat").length;
 
@@ -804,8 +898,9 @@ describe("unified depth-sorted scene and occlusion", () => {
       expect(idx("prop:post-office-package-pile")).toBeLessThan(idx("bot:post-office-spot-4"));
       expect(idx("bot:post-office-spot-1")).toBeLessThan(idx("prop:post-office-counter-1"));
 
-      // 2. Café: cafe-counter (-y) sits behind bot; cafe-table (+y and +x) occludes bots behind it.
-      expect(idx("prop:cafe-counter-2")).toBeLessThan(idx("bot:cafe-seat-1"));
+      // 2. Café: snack/food counters (-y) sit behind bots; cafe-table (+y and +x) occludes bots behind it.
+      expect(idx("prop:cafe-snack-counter")).toBeLessThan(idx("bot:cafe-seat-1"));
+      expect(idx("prop:cafe-food-counter")).toBeLessThan(idx("bot:cafe-seat-7"));
       expect(idx("bot:cafe-seat-1")).toBeLessThan(idx("prop:cafe-table-1"));
       expect(idx("bot:cafe-seat-4")).toBeLessThan(idx("prop:cafe-table-1"));
 
@@ -815,11 +910,10 @@ describe("unified depth-sorted scene and occlusion", () => {
       expect(idx("prop:review-desk-review-table")).toBeLessThan(idx("bot:review-desk-seat-5"));
       expect(idx("bot:review-desk-seat-5")).toBeLessThan(idx("prop:review-desk-stamp-desk-1"));
 
-      // 4. Library: bookshelves behind bots; chairs behind bots; reading tables (+x/+y) occlude seated bots.
+      // 4. Library: bookshelves sit behind standing bots; front reading chairs (+y) occlude bots behind them.
       expect(idx("prop:library-bookshelf-1")).toBeLessThan(idx("bot:library-seat-1"));
-      expect(idx("chair:library-seat-1")).toBeLessThan(idx("bot:library-seat-1"));
-      expect(idx("bot:library-seat-1")).toBeLessThan(idx("prop:library-table-1"));
-      expect(idx("bot:library-seat-3")).toBeLessThan(idx("prop:library-table-1"));
+      expect(idx("bot:library-seat-1")).toBeLessThan(idx("prop:library-reading-chair-1"));
+      expect(idx("prop:library-bookshelf-3")).toBeLessThan(idx("bot:library-seat-5"));
 
       // 5. Clock Tower: centered 1x1 tower sits behind front spots; flower-bed ring sorts between rear and front spots.
       expect(idx("prop:clock-tower-tower")).toBeLessThan(idx("bot:clock-tower-spot-1"));
@@ -897,17 +991,35 @@ describe("world scale consistency", () => {
       renderer.resize(1200, 800);
       renderer.render(snapshot, baseTime);
 
-      const proj1 = fitGridProjection(DEFAULT_WORLD_LAYOUT.cols, DEFAULT_WORLD_LAYOUT.rows, 1200, 800);
-      const proj2 = fitGridProjection(DEFAULT_WORLD_LAYOUT.cols, DEFAULT_WORLD_LAYOUT.rows, 1920, 1200);
+      const footerHeight1 = renderer.getFooterHeight();
+      const proj1 = fitGridProjection(
+        DEFAULT_WORLD_LAYOUT.cols,
+        DEFAULT_WORLD_LAYOUT.rows,
+        1200,
+        800 - footerHeight1,
+      );
+      const proj2 = fitGridProjection(
+        DEFAULT_WORLD_LAYOUT.cols,
+        DEFAULT_WORLD_LAYOUT.rows,
+        1920,
+        1200 - footerHeight1,
+      );
       const s1 = worldScaleForProjection(proj1);
       const s2 = worldScaleForProjection(proj2);
       const ratio = s2 / s1;
       expect(ratio).toBeGreaterThan(1.4);
 
-      const { floorLayer, sceneLayer, signLayer, labelLayer, hudLayer } = getLayers(stage);
+      const { root, floorLayer, sceneLayer, signLayer, labelLayer, hudLayer } = getLayers(stage);
+      // Hover a labeled region so its unscaled sign is visible across both viewport sizes.
+      const hoveredZoneTile = DEFAULT_WORLD_LAYOUT.zones[0]?.tiles[0];
+      if (hoveredZoneTile === undefined) {
+        throw new Error("Expected a default zone tile to hover");
+      }
+      hoverRendererTile(root, renderer, hoveredZoneTile);
+
       const measure = () => {
         const floorG = floorLayer.children[0];
-        const wall = sceneLayer.children.find((c) => c.label === "wall:office-desks:north:3,1");
+        const wall = sceneLayer.children.find((c) => c.label === "wall:freeform:north:3,1");
         const desk = sceneLayer.children.find((c) => c.label === "prop:office-desks-desk-1");
         const spriteBot = sceneLayer.children.find((c) => c.label === "bot:bot-sprite");
         const procBot = sceneLayer.children.find((c) => c.label === "bot:bot-proc");
@@ -960,6 +1072,7 @@ describe("world scale consistency", () => {
           signHeight: signBg.getLocalBounds().height,
           signFontSize: Number(signText.style.fontSize),
           hudPanelWidth: hudPanel.getLocalBounds().width,
+          hudPanelHeight: hudPanel.getLocalBounds().height,
           hudTitleFontSize: Number(hudTitle.style.fontSize),
         };
       };
@@ -983,12 +1096,14 @@ describe("world scale consistency", () => {
       expect(m2.procAvatarHeight / m1.procAvatarHeight).toBeGreaterThan(ratio * 0.9);
       expect(m2.procAvatarHeight / m1.procAvatarHeight).toBeLessThan(ratio * 1.05);
 
-      // Labels, zone signs, and HUD do NOT scale.
+      // Labels, zone signs, and HUD text/height do NOT scale; the footer spans full window width.
       expect(m2.labelFontSize).toBe(m1.labelFontSize);
       expect(m2.signWidth).toBe(m1.signWidth);
       expect(m2.signHeight).toBe(m1.signHeight);
       expect(m2.signFontSize).toBe(m1.signFontSize);
-      expect(m2.hudPanelWidth).toBe(m1.hudPanelWidth);
+      expect(m1.hudPanelWidth).toBe(1200);
+      expect(m2.hudPanelWidth).toBe(1920);
+      expect(m2.hudPanelHeight).toBe(m1.hudPanelHeight);
       expect(m2.hudTitleFontSize).toBe(m1.hudTitleFontSize);
     } finally {
       renderer.destroy();
@@ -1950,14 +2065,17 @@ describe("office campus and post office drawing", () => {
     const map = compileTownSpec(specWithCeo);
     const layout = createWorldLayoutFromTownMap(map);
 
-    // Procedural furniture kind "chair" and seat slot kind "ceo-chair-seat" draw filled outlined shapes.
-    const chairProp = map.furniture.find((item) => item.kind === "chair");
-    expect(chairProp).toBeDefined();
-    if (chairProp !== undefined) {
+    // Procedural waiting sofas, waiting chair slots, and unlabeled chair decor draw filled outlined shapes
+    // without any raised dark sign placard.
+    const waitingSofaProp = map.furniture.find((item) => item.kind === "waiting-sofa");
+    expect(waitingSofaProp).toBeDefined();
+    if (waitingSofaProp !== undefined) {
       const g = new Graphics();
-      drawFurnitureProp(g, chairProp, UNIT_PROJECTION);
+      drawFurnitureProp(g, waitingSofaProp, UNIT_PROJECTION);
       expect(fillColorsOf(g).length).toBeGreaterThan(0);
       expect(strokeColorsOf(g)).toContain(PROP_OUTLINE_COLOR);
+      expect(fillColorsOf(g)).toContain(STATE_COLORS.waiting);
+      expect(fillColorsOf(g)).not.toContain(0x1e293b);
       g.destroy();
     }
 
@@ -1968,6 +2086,8 @@ describe("office campus and post office drawing", () => {
       drawSeatProp(g, slot, UNIT_PROJECTION);
       expect(fillColorsOf(g).length).toBeGreaterThan(0);
       expect(strokeColorsOf(g)).toContain(PROP_OUTLINE_COLOR);
+      expect(fillColorsOf(g)).toContain(STATE_COLORS.waiting);
+      expect(fillColorsOf(g)).not.toContain(0x1e293b);
       g.destroy();
     }
 
@@ -1977,15 +2097,56 @@ describe("office campus and post office drawing", () => {
     expect(fillColorsOf(floorG)).toContain(0x5c3645);
     floorG.destroy();
 
-    // Scene entries include the CEO Office cutaway walls, furniture props, and 4 chair seat props.
+    // Scene entries include the CEO Office cutaway walls, desk + desk-seat, and waiting couches & chairs with no in-world text labels.
     const entries = buildEnvironmentSceneEntries(layout, UNIT_PROJECTION);
     const ceoChairEntries = entries.filter((entry) => entry.id.startsWith("chair:ceo-office-24-1-chair-seat-"));
-    const ceoSofaEntries = entries.filter((entry) => entry.id.startsWith("prop:ceo-office-24-1-sofa-"));
+    const ceoSofaEntries = entries.filter((entry) =>
+      entry.id.startsWith("prop:ceo-office-24-1-waiting-sofa-"),
+    );
     expect(ceoChairEntries).toHaveLength(4);
     expect(ceoSofaEntries).toHaveLength(2);
     expect(entries.some((entry) => entry.id === "prop:ceo-office-24-1-desk")).toBe(true);
-    expect(entries.some((entry) => entry.id === "prop:ceo-office-24-1-ceo-chair")).toBe(true);
+    expect(entries.some((entry) => entry.id === "chair:ceo-office-24-1-desk-seat")).toBe(true);
+    for (const waitingEntry of [...ceoChairEntries, ...ceoSofaEntries]) {
+      expect(
+        waitingEntry.node.children.some((child) => child.label === "waiting-response-label"),
+        waitingEntry.id,
+      ).toBe(false);
+      expect(collectSceneTextNodes(waitingEntry.node), waitingEntry.id).toHaveLength(0);
+    }
+    // Unlabeled home sofa carries no waiting label.
+    const homeSofaEntry = entries.find((entry) => entry.id === "prop:home-1-sofa");
+    expect(homeSofaEntry).toBeDefined();
+    expect(
+      homeSofaEntry?.node.children.some((child) => child.label === "waiting-response-label"),
+    ).toBe(false);
     for (const entry of entries) {
+      entry.node.destroy({ children: true });
+    }
+
+    // Schema 4 migrated CEO Office renders waiting couches & chairs with no in-world text labels plus desk seat.
+    const freeformMap = compileFreeformTownSpec(migrateTownSpecToFreeform(specWithCeo));
+    const freeformEntries = buildEnvironmentSceneEntries(
+      createWorldLayoutFromTownMap(freeformMap),
+      UNIT_PROJECTION,
+    );
+    const freeformWaiting = freeformEntries.filter(
+      (entry) =>
+        entry.id.startsWith("prop:ceo-office-24-1-waiting-sofa-") ||
+        entry.id.startsWith("chair:ceo-office-24-1-chair-seat-"),
+    );
+    expect(freeformWaiting).toHaveLength(6);
+    for (const waitingEntry of freeformWaiting) {
+      expect(
+        waitingEntry.node.children.some((child) => child.label === "waiting-response-label"),
+        waitingEntry.id,
+      ).toBe(false);
+      expect(collectSceneTextNodes(waitingEntry.node), waitingEntry.id).toHaveLength(0);
+    }
+    expect(
+      freeformEntries.some((entry) => entry.id === "chair:ceo-office-24-1-desk-desk-seat-1"),
+    ).toBe(true);
+    for (const entry of freeformEntries) {
       entry.node.destroy({ children: true });
     }
 
@@ -2016,6 +2177,92 @@ describe("office campus and post office drawing", () => {
         }
       }
     }
+  });
+
+  it("renders waiting-chair, waiting-sofa, and ceo-chair-seat without in-world text or placards while keeping Waiting for Response in the Edit map palette", () => {
+    const baseMap = compileTownSpec(DEFAULT_TOWN_SPEC());
+    const waitingChairItem: FurnitureItem = {
+      id: "standalone-waiting-chair",
+      kind: "waiting-chair",
+      origin: { x: 2, y: 2 },
+      footprint: { width: 1, height: 1 },
+      facing: "south",
+    };
+    const waitingSofaItem: FurnitureItem = {
+      id: "standalone-waiting-sofa",
+      kind: "waiting-sofa",
+      origin: { x: 4, y: 2 },
+      footprint: { width: 2, height: 1 },
+      facing: "south",
+    };
+    const customMap = {
+      ...baseMap,
+      furniture: [...baseMap.furniture, waitingChairItem, waitingSofaItem],
+      slots: [
+        ...baseMap.slots,
+        {
+          id: "standalone-ceo-chair-seat",
+          kind: "ceo-chair-seat" as const,
+          tile: { x: 7, y: 2 },
+          facing: "south" as const,
+        },
+      ],
+    };
+    const entries = buildEnvironmentSceneEntries(
+      createWorldLayoutFromTownMap(customMap),
+      UNIT_PROJECTION,
+    );
+
+    const targetIds = [
+      "prop:standalone-waiting-chair",
+      "prop:standalone-waiting-sofa",
+      "chair:standalone-ceo-chair-seat",
+    ] as const;
+    for (const targetId of targetIds) {
+      const entry = entries.find((candidate) => candidate.id === targetId);
+      expect(entry, targetId).toBeDefined();
+      if (entry !== undefined) {
+        expect(
+          entry.node.children.some((child) => child.label === "waiting-response-label"),
+          targetId,
+        ).toBe(false);
+        const textNodes = collectSceneTextNodes(entry.node);
+        expect(textNodes, targetId).toHaveLength(0);
+        expect(
+          textNodes.some((node) => node.text.includes("Waiting for Response")),
+          targetId,
+        ).toBe(false);
+      }
+    }
+
+    const allSceneTexts = entries.flatMap((entry) => collectSceneTextNodes(entry.node));
+    expect(allSceneTexts.some((node) => node.text.includes("Waiting for Response"))).toBe(false);
+    for (const entry of entries) {
+      entry.node.destroy({ children: true });
+    }
+
+    // Waiting furniture keeps its purple fabric and amber trim coloring without the dark sign placard.
+    for (const item of [waitingChairItem, waitingSofaItem]) {
+      const g = new Graphics();
+      drawFurnitureProp(g, item, UNIT_PROJECTION);
+      const fills = fillColorsOf(g);
+      expect(fills, item.kind).toContain(0x5c4f7a);
+      expect(fills, item.kind).toContain(STATE_COLORS.waiting);
+      expect(fills, item.kind).not.toContain(0x1e293b);
+      g.destroy();
+    }
+
+    // Edit map panel palette and catalog keep the "Waiting for Response" wording for waiting seats only.
+    const chairPalette = EDITOR_ITEM_PALETTE.find((entry) => entry.kind === "waiting-chair");
+    const sofaPalette = EDITOR_ITEM_PALETTE.find((entry) => entry.kind === "waiting-sofa");
+    expect(chairPalette?.role).toBe("waiting");
+    expect(sofaPalette?.role).toBe("waiting");
+    expect(chairPalette?.label).toContain("Waiting for Response");
+    expect(sofaPalette?.label).toContain("Waiting for Response");
+    expect(ITEM_CATALOG["waiting-chair"].label).toContain("Waiting for Response");
+    expect(ITEM_CATALOG["waiting-sofa"].label).toContain("Waiting for Response");
+    expect(ITEM_CATALOG.chair.label).not.toContain("Waiting for Response");
+    expect(ITEM_CATALOG.sofa.label).not.toContain("Waiting for Response");
   });
 
   it("draws Usage Vault plaza floor, shrinking gold coins, near-empty warning, reset refill, unknown state, tooltip, and clean own-room sign", () => {
@@ -2259,5 +2506,579 @@ describe("office campus and post office drawing", () => {
         }
       }
     }
+  });
+});
+
+const LIVE_TOWN_FIXTURE_PATH = resolve(
+  fileURLToPath(new URL("../../test/fixtures/town-v4-live-m16.json", import.meta.url)),
+);
+
+function sanitizeDrawValue(value: unknown): unknown {
+  if (typeof value === "number") {
+    return Object.is(value, -0) ? 0 : Math.round(value * 1e6) / 1e6;
+  }
+  if (Array.isArray(value)) {
+    return value.map(sanitizeDrawValue);
+  }
+  if (
+    isRecord(value) &&
+    "a" in value &&
+    "b" in value &&
+    "c" in value &&
+    "d" in value &&
+    "tx" in value &&
+    "ty" in value
+  ) {
+    return [value.a, value.b, value.c, value.d, value.tx, value.ty].map(sanitizeDrawValue);
+  }
+  return value;
+}
+
+interface GraphicsSnapshot {
+  readonly count: number;
+  readonly bounds: readonly unknown[];
+  readonly instructions: readonly unknown[];
+}
+
+function snapshotGraphics(g: Graphics): GraphicsSnapshot {
+  const instructions = g.context.instructions.map((inst) => {
+    if (inst.action === "fill") {
+      return {
+        action: "fill",
+        color: inst.data.style.color,
+        alpha: sanitizeDrawValue(inst.data.style.alpha),
+        path: inst.data.path.instructions.map((p) => ({
+          action: p.action,
+          data: sanitizeDrawValue(p.data),
+        })),
+      };
+    }
+    if (inst.action === "stroke") {
+      return {
+        action: "stroke",
+        color: inst.data.style.color,
+        alpha: sanitizeDrawValue(inst.data.style.alpha),
+        width: sanitizeDrawValue(inst.data.style.width),
+        path: inst.data.path.instructions.map((p) => ({
+          action: p.action,
+          data: sanitizeDrawValue(p.data),
+        })),
+      };
+    }
+    return { action: inst.action };
+  });
+  const bounds = g.getLocalBounds();
+  return {
+    count: instructions.length,
+    bounds: [bounds.minX, bounds.minY, bounds.maxX, bounds.maxY].map(sanitizeDrawValue),
+    instructions,
+  };
+}
+
+function sha256Json(value: unknown): string {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+
+function summarizeTownDrawSnapshot(spec: FreeformTownSpec) {
+  const map = compileFreeformTownSpec(validateFreeformTownSpec(spec));
+  const layout = createWorldLayoutFromTownMap(map);
+  const projection = fitGridProjection(map.cols, map.rows, 1440, 900);
+
+  const floorG = new Graphics();
+  drawTownFloors(floorG, layout, projection);
+  const floorSnap = snapshotGraphics(floorG);
+  floorG.destroy();
+
+  const entries = buildEnvironmentSceneEntries(layout, projection);
+  const wallEntrySnaps = entries
+    .filter(
+      (entry) =>
+        entry.id.startsWith("wall:") ||
+        entry.id.startsWith("partition:") ||
+        entry.id.startsWith("doorway:"),
+    )
+    .map((entry) => ({
+      id: entry.id,
+      x: sanitizeDrawValue(entry.node.position.x),
+      y: sanitizeDrawValue(entry.node.position.y),
+      depthKey: entry.depthKey,
+      graphics: entry.node instanceof Graphics ? snapshotGraphics(entry.node) : null,
+    }));
+  const entriesCount = entries.length;
+  for (const entry of entries) {
+    entry.node.destroy({ children: true });
+  }
+
+  return {
+    floorInstructionCount: floorSnap.count,
+    floorDrawSha: sha256Json(floorSnap),
+    entriesCount,
+    wallEntriesCount: wallEntrySnaps.length,
+    wallDrawSha: sha256Json(wallEntrySnaps),
+  };
+}
+
+function rgbLuminance(rgb: number): number {
+  const r = (rgb >> 16) & 0xff;
+  const g = (rgb >> 8) & 0xff;
+  const b = rgb & 0xff;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function buildMinimalFreeformRoomSpec(options?: {
+  readonly floorKind?: FloorKind;
+  readonly wallEdges?: FreeformTownSpec["wallEdges"];
+  readonly wallLooks?: FreeformTownSpec["wallLooks"];
+  readonly floorLookAt?: Readonly<Record<string, FloorTileLook>>;
+}): FreeformTownSpec {
+  const floorKind: FloorKind = options?.floorKind ?? "office-carpet";
+  const floors: FloorTileSpec[] = [];
+  for (let y = 2; y <= 5; y += 1) {
+    for (let x = 2; x <= 5; x += 1) {
+      const look = options?.floorLookAt?.[tileKey({ x, y })];
+      floors.push({
+        x,
+        y,
+        kind: floorKind,
+        ...(look?.material !== undefined ? { material: look.material } : {}),
+        ...(look?.color !== undefined ? { color: look.color } : {}),
+      });
+    }
+  }
+  return {
+    cols: 8,
+    rows: 8,
+    floors,
+    wallEdges: options?.wallEdges ?? [],
+    doors: [{ x: 3, y: 5, edge: "south" }],
+    items: [],
+    ...(options?.wallLooks !== undefined ? { wallLooks: options.wallLooks } : {}),
+  };
+}
+
+function extractWallEntryGraphics(
+  spec: FreeformTownSpec,
+  entryId: string,
+): { readonly snap: GraphicsSnapshot; readonly fills: readonly number[]; readonly strokes: readonly number[]; readonly fillAlphas: readonly number[]; readonly boundsMinY: number } {
+  const map = compileFreeformTownSpec(validateFreeformTownSpec(spec));
+  const entries = buildEnvironmentSceneEntries(createWorldLayoutFromTownMap(map), UNIT_PROJECTION);
+  try {
+    const entry = entries.find((candidate) => candidate.id === entryId);
+    if (entry === undefined || !(entry.node instanceof Graphics)) {
+      throw new Error(`Expected Graphics entry "${entryId}"`);
+    }
+    const g = entry.node;
+    const fillAlphas: number[] = [];
+    for (const inst of g.context.instructions) {
+      if (inst.action === "fill") {
+        fillAlphas.push(inst.data.style.alpha);
+      }
+    }
+    return {
+      snap: snapshotGraphics(g),
+      fills: fillColorsOf(g),
+      strokes: strokeColorsOf(g),
+      fillAlphas,
+      boundsMinY: g.getLocalBounds().minY,
+    };
+  } finally {
+    for (const entry of entries) {
+      entry.node.destroy({ children: true });
+    }
+  }
+}
+
+describe("freeform wall styles, palette overrides, and floor looks", () => {
+  it("draws the live v4 fixture and default freeform town identically to the pre-change baseline", () => {
+    const rawText = readFileSync(LIVE_TOWN_FIXTURE_PATH, "utf8");
+    const parsed: unknown = JSON.parse(rawText);
+    expect(isRecord(parsed)).toBe(true);
+    if (!isRecord(parsed)) {
+      throw new Error("Expected live fixture JSON object");
+    }
+    const liveSpec = validateFreeformTownSpec(parsed.spec);
+
+    expect(summarizeTownDrawSnapshot(liveSpec)).toEqual({
+      floorInstructionCount: 11265,
+      floorDrawSha: "eebc85f60675b277b821223287f899da4755d42e431887733a8edf977c70a080",
+      entriesCount: 519,
+      wallEntriesCount: 252,
+      wallDrawSha: "29a2ff965bc3bc3ddb00acea43228588f5fefbcd33e981499ff17503c31ab79b",
+    });
+
+    expect(summarizeTownDrawSnapshot(DEFAULT_FREEFORM_TOWN_SPEC())).toEqual({
+      floorInstructionCount: 1654,
+      floorDrawSha: "16cd776f5c4021660c77d45f84440a7f1f0d5760468ca275a94e5199b3f97d97",
+      entriesCount: 110,
+      wallEntriesCount: 36,
+      wallDrawSha: "3cf2b0e8fff2c0c8c2bcdca70a9d4a484d7afd6ab2f887cae8840d6aac634dc1",
+    });
+  });
+
+  it("draws windows on tall freeform shell walls, keeps blank/unset identical, and hides south/east cut-away edges", () => {
+    const baseSpec = buildMinimalFreeformRoomSpec({ floorKind: "office-carpet" });
+    const blankSpec = buildMinimalFreeformRoomSpec({
+      floorKind: "office-carpet",
+      wallLooks: [
+        { x: 3, y: 2, edge: "north", style: "blank" },
+        { x: 2, y: 3, edge: "west", style: "blank" },
+      ],
+    });
+    const windowedSpec = buildMinimalFreeformRoomSpec({
+      floorKind: "office-carpet",
+      wallLooks: [
+        { x: 3, y: 2, edge: "north", style: "window" },
+        { x: 2, y: 3, edge: "west", style: "window" },
+        // Hidden cut-away edges: must still not emit scene entries even when styled.
+        { x: 4, y: 5, edge: "south", style: "window", palette: "cafe" },
+        { x: 5, y: 3, edge: "east", style: "window", palette: "library" },
+      ],
+    });
+
+    // Blank and unset styles draw byte-identically with no window glass fill.
+    const unsetNorth = extractWallEntryGraphics(baseSpec, "wall:freeform:north:3,2");
+    const blankNorth = extractWallEntryGraphics(blankSpec, "wall:freeform:north:3,2");
+    expect(blankNorth.snap).toEqual(unsetNorth.snap);
+    expect(unsetNorth.fills).not.toContain(0x7dd3fc);
+
+    const unsetWest = extractWallEntryGraphics(baseSpec, "wall:freeform:west:2,3");
+    const blankWest = extractWallEntryGraphics(blankSpec, "wall:freeform:west:2,3");
+    expect(blankWest.snap).toEqual(unsetWest.snap);
+    expect(unsetWest.fills).not.toContain(0x7dd3fc);
+
+    // Tall windowed shell walls reuse drawWallWindow: 1 glass fill + 2 windowFrame strokes (frame + cross mullions).
+    const winNorth = extractWallEntryGraphics(windowedSpec, "wall:freeform:north:3,2");
+    expect(winNorth.fills).toContain(0x7dd3fc);
+    expect(winNorth.strokes.filter((c) => c === 0x334155)).toHaveLength(2);
+    expect(winNorth.snap.count).toBe(unsetNorth.snap.count + 3);
+    expect(winNorth.boundsMinY).toBeCloseTo(unsetNorth.boundsMinY, 6);
+
+    const winWest = extractWallEntryGraphics(windowedSpec, "wall:freeform:west:2,3");
+    expect(winWest.fills).toContain(0x7dd3fc);
+    expect(winWest.strokes.filter((c) => c === 0x334155)).toHaveLength(2);
+    expect(winWest.snap.count).toBe(unsetWest.snap.count + 3);
+
+    // Compare directly against legacy office north window (same drawWallWindow path and geometry).
+    const legacyEntries = buildEnvironmentSceneEntries(FULL_CATALOG_WORLD_LAYOUT, UNIT_PROJECTION);
+    try {
+      const legacyWindow = legacyEntries.find((entry) => entry.id === "wall:office:north:3,1");
+      if (legacyWindow === undefined || !(legacyWindow.node instanceof Graphics)) {
+        throw new Error("Expected legacy office north windowed wall");
+      }
+      expect(winNorth.snap).toEqual(snapshotGraphics(legacyWindow.node));
+    } finally {
+      for (const entry of legacyEntries) {
+        entry.node.destroy({ children: true });
+      }
+    }
+
+    // Standalone explicit shell wall placed on outdoor grass with style:"window" and palette:"house" draws a tall house window.
+    const standaloneWallSpec = buildMinimalFreeformRoomSpec({
+      floorKind: "office-carpet",
+      wallEdges: [{ x: 1, y: 1, edge: "north", kind: "shell", style: "window", palette: "house" }],
+    });
+    const standaloneHouseWin = extractWallEntryGraphics(
+      standaloneWallSpec,
+      "wall:freeform:north:1,1",
+    );
+    expect(standaloneHouseWin.fills).toContain(0xe4d6be); // house northFace
+    expect(standaloneHouseWin.fills).toContain(0x93c5fd); // house windowGlass
+    expect(standaloneHouseWin.strokes.filter((c) => c === 0x5c4033)).toHaveLength(2); // house windowFrame + mullions
+    expect(standaloneHouseWin.boundsMinY).toBeLessThanOrEqual(-CUTAWAY_WALL_HEIGHT);
+
+    // Hidden south/east cut-away edges still emit zero entries even with style:"window".
+    const windowedMap = compileFreeformTownSpec(validateFreeformTownSpec(windowedSpec));
+    const allEntries = buildEnvironmentSceneEntries(
+      createWorldLayoutFromTownMap(windowedMap),
+      UNIT_PROJECTION,
+    );
+    try {
+      const wallAndPartIds = allEntries
+        .filter((e) => e.id.startsWith("wall:") || e.id.startsWith("partition:"))
+        .map((e) => e.id);
+      expect(wallAndPartIds.some((id) => id.includes(":south:") || id.includes(":east:"))).toBe(
+        false,
+      );
+    } finally {
+      for (const entry of allEntries) {
+        entry.node.destroy({ children: true });
+      }
+    }
+  });
+
+  it("draws a procedural glass band on top of windowed low partitions while keeping blank/unset low partitions unchanged", () => {
+    const unsetPartSpec = buildMinimalFreeformRoomSpec({
+      floorKind: "office-carpet",
+      wallEdges: [
+        { x: 3, y: 3, edge: "north", kind: "partition" },
+        { x: 3, y: 3, edge: "west", kind: "partition" },
+      ],
+    });
+    const blankPartSpec = buildMinimalFreeformRoomSpec({
+      floorKind: "office-carpet",
+      wallEdges: [
+        { x: 3, y: 3, edge: "north", kind: "partition", style: "blank" },
+        { x: 3, y: 3, edge: "west", kind: "partition", style: "blank" },
+      ],
+    });
+    const windowedPartSpec = buildMinimalFreeformRoomSpec({
+      floorKind: "office-carpet",
+      wallEdges: [
+        { x: 3, y: 3, edge: "north", kind: "partition", style: "window" },
+        { x: 3, y: 3, edge: "west", kind: "partition", style: "window" },
+      ],
+    });
+
+    const unsetNorth = extractWallEntryGraphics(unsetPartSpec, "partition:freeform:north:3,3");
+    const blankNorth = extractWallEntryGraphics(blankPartSpec, "partition:freeform:north:3,3");
+    expect(blankNorth.snap).toEqual(unsetNorth.snap);
+    expect(unsetNorth.fills).not.toContain(0x7dd3fc);
+
+    const shellNorth = extractWallEntryGraphics(windowedPartSpec, "wall:freeform:north:3,2");
+    const glassNorth = extractWallEntryGraphics(windowedPartSpec, "partition:freeform:north:3,3");
+    const glassWest = extractWallEntryGraphics(windowedPartSpec, "partition:freeform:west:3,3");
+
+    // Glass band adds translucent windowGlass fill + 2 windowFrame strokes (frame + center mullion) on top.
+    for (const part of [glassNorth, glassWest]) {
+      expect(part.fills).toContain(0x7dd3fc);
+      expect(part.fillAlphas).toContain(0.72);
+      expect(part.strokes.filter((c) => c === 0x334155)).toHaveLength(2);
+      expect(part.snap.count).toBe(unsetNorth.snap.count + 3);
+      // Glass band rises above the blank low partition cap while staying much shorter than a tall shell wall.
+      expect(part.boundsMinY).toBeLessThan(unsetNorth.boundsMinY);
+      expect(part.boundsMinY).toBeGreaterThan(shellNorth.boundsMinY);
+    }
+  });
+
+  it("picks WALL_PALETTES per edge from segment.wallStyle independent of the adjacent floor across all 8 palettes", () => {
+    // Unset palette uses the floor-derived palette; overriding palette on an office floor matches a native room of that palette.
+    const cafeRoomSpec = buildMinimalFreeformRoomSpec({ floorKind: "cafe-tile" });
+    const officeWithCafeWallSpec = buildMinimalFreeformRoomSpec({
+      floorKind: "office-carpet",
+      wallLooks: [{ x: 3, y: 2, edge: "north", palette: "cafe" }],
+    });
+    const officeDefaultSpec = buildMinimalFreeformRoomSpec({ floorKind: "office-carpet" });
+
+    const nativeCafeNorth = extractWallEntryGraphics(cafeRoomSpec, "wall:freeform:north:3,2");
+    const overriddenOfficeNorth = extractWallEntryGraphics(
+      officeWithCafeWallSpec,
+      "wall:freeform:north:3,2",
+    );
+    const defaultOfficeNorth = extractWallEntryGraphics(
+      officeDefaultSpec,
+      "wall:freeform:north:3,2",
+    );
+
+    expect(overriddenOfficeNorth.snap).toEqual(nativeCafeNorth.snap);
+    expect(overriddenOfficeNorth.fills).not.toEqual(defaultOfficeNorth.fills);
+    // Adjacent unstyled edge on the same office room keeps the floor-derived office palette.
+    const adjacentOfficeNorth = extractWallEntryGraphics(
+      officeWithCafeWallSpec,
+      "wall:freeform:north:4,2",
+    );
+    expect(adjacentOfficeNorth.fills).toEqual(defaultOfficeNorth.fills);
+
+    // Every WallPaletteKey produces a distinct wall palette when applied on the same office-carpet floor,
+    // and partition palette overrides also honor windowGlass/windowFrame for that palette.
+    const fillSignatures = new Set<string>();
+    const partitionWindowSignatures = new Map<WallPaletteKey, readonly number[]>();
+    for (const paletteKey of WALL_PALETTE_KEYS) {
+      const spec = buildMinimalFreeformRoomSpec({
+        floorKind: "office-carpet",
+        wallEdges: [
+          { x: 3, y: 3, edge: "north", kind: "partition", style: "window", palette: paletteKey },
+        ],
+        wallLooks: [{ x: 3, y: 2, edge: "north", style: "window", palette: paletteKey }],
+      });
+      const wall = extractWallEntryGraphics(spec, "wall:freeform:north:3,2");
+      const part = extractWallEntryGraphics(spec, "partition:freeform:north:3,3");
+      fillSignatures.add(wall.fills.join(","));
+      partitionWindowSignatures.set(paletteKey, part.fills);
+    }
+    expect(fillSignatures.size).toBe(WALL_PALETTE_KEYS.length);
+    // Library partition glass band uses warm amber glass (0xfde68a), distinct from office cyan (0x7dd3fc).
+    expect(partitionWindowSignatures.get("library")).toContain(0xfde68a);
+    expect(partitionWindowSignatures.get("office")).toContain(0x7dd3fc);
+  });
+
+  it("derives deterministic base/light/dark/line palettes from #rrggbb hex colors and rejects invalid hex strings", () => {
+    const wood = deriveFloorColorPalette("#a8825a");
+    expect(wood).toEqual(deriveFloorColorPalette("#A8825A"));
+    expect(wood.base).toBe(0xa8825a);
+    expect(rgbLuminance(wood.light)).toBeGreaterThan(rgbLuminance(wood.base));
+    expect(rgbLuminance(wood.base)).toBeGreaterThan(rgbLuminance(wood.dark));
+    expect(rgbLuminance(wood.dark)).toBeGreaterThan(rgbLuminance(wood.line));
+
+    for (const hex of ["#3b82f6", "#1e293b", "#e8dcc8", "#4a7d4e", "#9333ea"]) {
+      const pal = deriveFloorColorPalette(hex);
+      expect(pal.base).toBe(Number.parseInt(hex.slice(1), 16));
+      for (const shade of [pal.base, pal.light, pal.dark, pal.line]) {
+        expect(Number.isInteger(shade)).toBe(true);
+        expect(shade).toBeGreaterThanOrEqual(0);
+        expect(shade).toBeLessThanOrEqual(0xffffff);
+      }
+      expect(rgbLuminance(pal.light)).toBeGreaterThan(rgbLuminance(pal.base));
+      expect(rgbLuminance(pal.dark)).toBeLessThan(rgbLuminance(pal.base));
+      expect(rgbLuminance(pal.line)).toBeLessThanOrEqual(rgbLuminance(pal.dark));
+    }
+
+    // Extreme black and white stay valid 24-bit integers with distinct light vs dark for checker contrast.
+    const black = deriveFloorColorPalette("#000000");
+    expect(black.base).toBe(0x000000);
+    expect(black.light).toBeGreaterThan(black.dark);
+    const white = deriveFloorColorPalette("#ffffff");
+    expect(white.base).toBe(0xffffff);
+    expect(white.light).toBeGreaterThan(white.dark);
+
+    for (const bad of ["", "#fff", "a8825a", "#gggggg", "#1234567", "red"]) {
+      expect(() => deriveFloorColorPalette(bad), bad).toThrow(RangeError);
+    }
+  });
+
+  it("renders floorLooks with each material pattern and derived hex palette while keeping tiles without a look unchanged", () => {
+    const customHex = "#3b82f6";
+    const pal = deriveFloorColorPalette(customHex);
+
+    // All 4 materials produce distinct draw snapshots for the exact same color and base FloorKind.
+    const materialSnaps = new Map<string, string>();
+    for (const material of FLOOR_MATERIALS) {
+      const g = new Graphics();
+      drawTownFloors(
+        g,
+        singleFloorLayout("office-carpet", 1, 1, { material, color: customHex }),
+        UNIT_PROJECTION,
+      );
+      materialSnaps.set(material, sha256Json(snapshotGraphics(g)));
+      g.destroy();
+    }
+    expect(new Set(materialSnaps.values()).size).toBe(FLOOR_MATERIALS.length);
+
+    // 1. wood -> drawWoodPlanks: 1 base fill + 3 line strokes (border + 2 plank seams).
+    const woodG = new Graphics();
+    drawTownFloors(
+      woodG,
+      singleFloorLayout("office-carpet", 1, 1, { material: "wood", color: customHex }),
+      UNIT_PROJECTION,
+    );
+    expect(fillColorsOf(woodG)).toEqual([pal.base]);
+    expect(strokeColorsOf(woodG)).toEqual([pal.line, pal.line, pal.line]);
+    woodG.destroy();
+
+    // 2. tile -> drawCheckerTile: 4 alternating light/dark sub-quads + 4 line grout strokes.
+    const tileG = new Graphics();
+    drawTownFloors(
+      tileG,
+      singleFloorLayout("office-carpet", 1, 1, { material: "tile", color: customHex }),
+      UNIT_PROJECTION,
+    );
+    expect(fillColorsOf(tileG)).toEqual([pal.light, pal.dark, pal.light, pal.dark]);
+    expect(strokeColorsOf(tileG)).toEqual([pal.line, pal.line, pal.line, pal.line]);
+    tileG.destroy();
+
+    // 3. carpet -> drawCarpetTile: even tile uses base, odd tile uses dark; border = line, stripe = light.
+    const carpetG = new Graphics();
+    drawTownFloors(
+      carpetG,
+      singleFloorLayout("house-wood", 2, 1, { material: "carpet", color: customHex }),
+      UNIT_PROJECTION,
+    );
+    expect(fillColorsOf(carpetG)).toEqual([pal.base, pal.dark]);
+    expect(strokeColorsOf(carpetG)).toEqual([pal.line, pal.light, pal.line, pal.light]);
+    carpetG.destroy();
+
+    // 4. stone -> drawBeveledStoneTile: 1 base fill + border (line) + inner concentric bevel polygon (light).
+    const stoneG = new Graphics();
+    drawTownFloors(
+      stoneG,
+      singleFloorLayout("office-carpet", 1, 1, { material: "stone", color: customHex }),
+      UNIT_PROJECTION,
+    );
+    expect(fillColorsOf(stoneG)).toEqual([pal.base]);
+    expect(strokeColorsOf(stoneG)).toEqual([pal.line, pal.light]);
+    stoneG.destroy();
+
+    // Material-only look falls back to FLOOR_CATALOG[kind].defaultColor.
+    const materialOnlyG = new Graphics();
+    const expectedDefaultColorPal = deriveFloorColorPalette(
+      FLOOR_CATALOG["house-wood"].defaultColor,
+    );
+    drawTownFloors(
+      materialOnlyG,
+      singleFloorLayout("house-wood", 1, 1, { material: "stone" }),
+      UNIT_PROJECTION,
+    );
+    expect(fillColorsOf(materialOnlyG)).toEqual([expectedDefaultColorPal.base]);
+    expect(strokeColorsOf(materialOnlyG)).toEqual([
+      expectedDefaultColorPal.line,
+      expectedDefaultColorPal.light,
+    ]);
+    materialOnlyG.destroy();
+
+    // Color-only look falls back to FLOOR_CATALOG[kind].defaultMaterial ("wood" for house-wood).
+    const colorOnlyG = new Graphics();
+    drawTownFloors(
+      colorOnlyG,
+      singleFloorLayout("house-wood", 1, 1, { color: customHex }),
+      UNIT_PROJECTION,
+    );
+    expect(fillColorsOf(colorOnlyG)).toEqual([pal.base]);
+    expect(strokeColorsOf(colorOnlyG)).toEqual([pal.line, pal.line, pal.line]);
+    colorOnlyG.destroy();
+
+    // Outdoor color-only looks also use FLOOR_CATALOG[kind].defaultMaterial (stone for path/plaza, carpet for grass).
+    expect(FLOOR_CATALOG.path.defaultMaterial).toBe("stone");
+    expect(FLOOR_CATALOG.plaza.defaultMaterial).toBe("stone");
+    expect(FLOOR_CATALOG.grass.defaultMaterial).toBe("carpet");
+    for (const outdoorKind of ["path", "plaza"] as const) {
+      const outdoorColorG = new Graphics();
+      drawTownFloors(
+        outdoorColorG,
+        singleFloorLayout(outdoorKind, 1, 1, { color: customHex }),
+        UNIT_PROJECTION,
+      );
+      expect(fillColorsOf(outdoorColorG)).toEqual([pal.base]);
+      expect(strokeColorsOf(outdoorColorG)).toEqual([pal.line, pal.light]);
+      expect(sha256Json(snapshotGraphics(outdoorColorG))).toBe(materialSnaps.get("stone"));
+      expect(sha256Json(snapshotGraphics(outdoorColorG))).not.toBe(materialSnaps.get("carpet"));
+      outdoorColorG.destroy();
+    }
+    const grassColorG = new Graphics();
+    drawTownFloors(
+      grassColorG,
+      singleFloorLayout("grass", 1, 1, { color: customHex }),
+      UNIT_PROJECTION,
+    );
+    expect(sha256Json(snapshotGraphics(grassColorG))).toBe(materialSnaps.get("carpet"));
+    grassColorG.destroy();
+
+    // Tiles without a look (or with an empty look object) draw identically to drawFloorTile's kind switch.
+    const noLookG = new Graphics();
+    const emptyLookG = new Graphics();
+    drawTownFloors(noLookG, singleFloorLayout("kitchen-tile"), UNIT_PROJECTION);
+    drawTownFloors(emptyLookG, singleFloorLayout("kitchen-tile", 1, 1, {}), UNIT_PROJECTION);
+    expect(snapshotGraphics(emptyLookG)).toEqual(snapshotGraphics(noLookG));
+    noLookG.destroy();
+    emptyLookG.destroy();
+
+    // Compiled Schema 4 room with floorLooks on 2 tiles updates only those 2 tiles while keeping room kind and unstyled tiles intact.
+    const plainRoomSpec = buildMinimalFreeformRoomSpec({ floorKind: "office-carpet" });
+    const styledRoomSpec = buildMinimalFreeformRoomSpec({
+      floorKind: "office-carpet",
+      floorLookAt: {
+        "2,2": { material: "wood", color: customHex },
+        "3,2": { material: "tile", color: "#d97706" },
+      },
+    });
+    const plainMap = compileFreeformTownSpec(validateFreeformTownSpec(plainRoomSpec));
+    const styledMap = compileFreeformTownSpec(validateFreeformTownSpec(styledRoomSpec));
+    expect(styledMap.floors).toEqual(plainMap.floors);
+
+    const styledFloorG = new Graphics();
+    drawTownFloors(styledFloorG, createWorldLayoutFromTownMap(styledMap), UNIT_PROJECTION);
+    const styledFills = fillColorsOf(styledFloorG);
+    expect(styledFills).toContain(pal.base);
+    expect(styledFills).toContain(deriveFloorColorPalette("#d97706").light);
+    expect(styledFills).toContain(0x3d5169); // unstyled office-carpet tiles kept intact
+    styledFloorG.destroy();
   });
 });

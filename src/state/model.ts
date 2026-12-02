@@ -1,6 +1,7 @@
 import type {
   ActivityByBot,
   ActivityEntry,
+  LiveJobsByBot,
   PrivacyPolicy,
   RosterBot,
   WeeklyUsageReading,
@@ -27,6 +28,7 @@ export interface StatePolicy {
 }
 
 const EMPTY_ID_SET: ReadonlySet<string> = new Set();
+const EMPTY_LIVE_JOBS: LiveJobsByBot = new Map();
 
 export type BotStateKind = "working" | "waiting" | "idle" | "off" | "collaborating";
 
@@ -67,6 +69,8 @@ export interface StateThresholds {
   readonly offAfterMs: number;
   /** Inbound entry newer than last outbound within this window => `working` (default: 15 min). */
   readonly workingWindowMs: number;
+  /** Latest mid-turn `send-message` after an unanswered inbound holds `working` for this window (default: 5 min). */
+  readonly sendMessageHoldMs: number;
   /** `fromAgent`/`toAgent` entry within this window => `collaborating` (default: 10 min). */
   readonly collaboratingWindowMs: number;
   /** External inbound message within this window => `post-office` (default: 2 min). */
@@ -99,6 +103,7 @@ const MAX_PACKAGES = 20;
 export const DEFAULT_STATE_THRESHOLDS: StateThresholds = {
   offAfterMs: 24 * HOUR_MS,
   workingWindowMs: 15 * MINUTE_MS,
+  sendMessageHoldMs: 5 * MINUTE_MS,
   collaboratingWindowMs: 10 * MINUTE_MS,
   postOfficeWindowMs: 2 * MINUTE_MS,
   packageWindowMs: 3 * MINUTE_MS,
@@ -123,6 +128,21 @@ function classifyEntryDirection(entry: ActivityEntry): EntryDirection {
     return "outbound";
   }
   return "other";
+}
+
+function isMidTurnSendMessage(entry: ActivityEntry, direction: EntryDirection): boolean {
+  return entry.kind === "send-message" && direction === "other";
+}
+
+function pickNewerEntry(
+  current: ActivityEntry | null,
+  candidate: ActivityEntry,
+  candidateTs: number,
+): ActivityEntry {
+  if (current === null || current.timestampMs === null || candidateTs >= current.timestampMs) {
+    return candidate;
+  }
+  return current;
 }
 
 function isExternalInboundMessage(
@@ -156,8 +176,10 @@ interface ReciprocalSignals {
 
 interface AnalyzedEntries {
   readonly newestEntry: ActivityEntry | null;
+  readonly newestWorkingEntry: ActivityEntry | null;
   readonly lastInboundTs: number | null;
   readonly lastOutboundTs: number | null;
+  readonly lastSendMessageTs: number | null;
   readonly latestWidget: ActivityEntry | null;
   readonly newestCollabTs: number | null;
   readonly botPeers: readonly BotPeer[];
@@ -261,8 +283,10 @@ function analyzeEntries(
   reviewerBotIds: ReadonlySet<string>,
 ): AnalyzedEntries {
   let newestEntry: ActivityEntry | null = null;
+  let newestWorkingEntry: ActivityEntry | null = null;
   let lastInboundTs: number | null = null;
   let lastOutboundTs: number | null = null;
+  let lastSendMessageTs: number | null = null;
   let latestWidget: ActivityEntry | null = null;
   let newestCollabTs: number | null = reciprocal?.newestCollabTs ?? null;
   let newestReviewHandoffTs: number | null = reciprocal?.newestReviewHandoffTs ?? null;
@@ -286,21 +310,20 @@ function analyzeEntries(
 
   for (const entry of entries) {
     const ts = entry.timestampMs;
-
-    if (
-      ts !== null &&
-      (newestEntry === null ||
-        newestEntry.timestampMs === null ||
-        ts >= newestEntry.timestampMs)
-    ) {
-      newestEntry = entry;
-    }
-
     const direction = classifyEntryDirection(entry);
-    if (ts !== null && direction === "inbound") {
-      lastInboundTs = maxTimestamp(lastInboundTs, ts);
-    } else if (ts !== null && direction === "outbound") {
-      lastOutboundTs = maxTimestamp(lastOutboundTs, ts);
+
+    if (ts !== null) {
+      newestEntry = pickNewerEntry(newestEntry, entry, ts);
+      if (isMidTurnSendMessage(entry, direction)) {
+        lastSendMessageTs = maxTimestamp(lastSendMessageTs, ts);
+      } else {
+        newestWorkingEntry = pickNewerEntry(newestWorkingEntry, entry, ts);
+      }
+      if (direction === "inbound") {
+        lastInboundTs = maxTimestamp(lastInboundTs, ts);
+      } else if (direction === "outbound") {
+        lastOutboundTs = maxTimestamp(lastOutboundTs, ts);
+      }
     }
 
     if (entry.widgetAnswered !== null) {
@@ -383,8 +406,10 @@ function analyzeEntries(
 
   return {
     newestEntry,
+    newestWorkingEntry,
     lastInboundTs,
     lastOutboundTs,
+    lastSendMessageTs,
     latestWidget,
     newestCollabTs,
     botPeers,
@@ -496,6 +521,7 @@ function computeBaseBotState(
   bot: RosterBot,
   analyzed: AnalyzedEntries,
   effectiveLastActivityAt: number | null,
+  liveJobStartedAt: number | null,
   now: number,
   thresholds: StateThresholds,
 ): {
@@ -506,8 +532,8 @@ function computeBaseBotState(
   const hasBotCollab = analyzed.botPeers.length > 0 && analyzed.newestCollabTs !== null;
 
   if (
-    effectiveLastActivityAt === null ||
-    now - effectiveLastActivityAt > thresholds.offAfterMs
+    liveJobStartedAt === null &&
+    (effectiveLastActivityAt === null || now - effectiveLastActivityAt > thresholds.offAfterMs)
   ) {
     return {
       state: "off",
@@ -543,19 +569,36 @@ function computeBaseBotState(
     };
   }
 
-  const newest = analyzed.newestEntry;
-  if (
-    newest !== null &&
-    newest.timestampMs !== null &&
-    classifyEntryDirection(newest) === "inbound" &&
-    (analyzed.lastOutboundTs === null || newest.timestampMs > analyzed.lastOutboundTs) &&
-    now - newest.timestampMs <= thresholds.workingWindowMs
-  ) {
+  if (liveJobStartedAt !== null) {
     return {
       state: "working",
-      since: newest.timestampMs,
+      since: liveJobStartedAt,
       peers: [],
     };
+  }
+
+  const newestWorking = analyzed.newestWorkingEntry;
+  if (
+    newestWorking !== null &&
+    newestWorking.timestampMs !== null &&
+    classifyEntryDirection(newestWorking) === "inbound" &&
+    (analyzed.lastOutboundTs === null || newestWorking.timestampMs > analyzed.lastOutboundTs)
+  ) {
+    const inboundTs = newestWorking.timestampMs;
+    const withinWorkingWindow = now - inboundTs <= thresholds.workingWindowMs;
+    const withinSendMessageHold =
+      thresholds.sendMessageHoldMs > 0 &&
+      analyzed.lastSendMessageTs !== null &&
+      analyzed.lastSendMessageTs >= inboundTs &&
+      now - analyzed.lastSendMessageTs >= 0 &&
+      now - analyzed.lastSendMessageTs <= thresholds.sendMessageHoldMs;
+    if (withinWorkingWindow || withinSendMessageHold) {
+      return {
+        state: "working",
+        since: inboundTs,
+        peers: [],
+      };
+    }
   }
 
   return {
@@ -568,6 +611,7 @@ function computeBaseBotState(
 function computeSingleBotState(
   bot: RosterBot,
   activity: ActivityByBot,
+  liveJobStartedAt: number | null,
   reciprocal: ReciprocalSignals | undefined,
   rosterNameById: ReadonlyMap<string, string>,
   now: number,
@@ -611,6 +655,7 @@ function computeSingleBotState(
     bot,
     analyzed,
     effectiveLastActivityAt,
+    liveJobStartedAt,
     now,
     thresholds,
   );
@@ -632,8 +677,9 @@ function computeSingleBotState(
 }
 
 /**
- * Pure state model turning roster metadata and transcript activity metadata
- * into one state per bot using the configured thresholds and policy.
+ * Pure state model turning roster metadata, transcript activity metadata, and
+ * optional live job-registry start times into one state per bot using the
+ * configured thresholds and policy.
  */
 export function computeStates(
   roster: readonly RosterBot[],
@@ -641,6 +687,7 @@ export function computeStates(
   now: number,
   thresholds: StateThresholds = DEFAULT_STATE_THRESHOLDS,
   policy: StatePolicy,
+  liveJobs: LiveJobsByBot = EMPTY_LIVE_JOBS,
 ): BotState[] {
   const rosterOnly = policy.privacy.rosterOnly;
   const reviewerBotIds = policy.roles?.reviewer ?? EMPTY_ID_SET;
@@ -663,6 +710,7 @@ export function computeStates(
     computeSingleBotState(
       bot,
       activity,
+      liveJobs.get(bot.id) ?? null,
       reciprocalByBot.get(bot.id),
       rosterNameById,
       now,

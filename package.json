@@ -15,6 +15,9 @@
   "version": "0.0.1",
   "type": "module",
   "main": "dist-desktop/main.mjs",
+  "bin": {
+    "bot-world-job": "bin/bot-world-job"
+  },
   "packageManager": "pnpm@12.6.0",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 4311 --strictPort",
@@ -23,6 +26,7 @@
     "build": "tsc --noEmit && vite build",
     "build:desktop": "esbuild src/desktop/main.ts --bundle --platform=node --format=esm --external:electron --outfile=dist-desktop/main.mjs && node --experimental-strip-types src/desktop/writePackConfig.ts",
     "icon:generate": "node --experimental-strip-types scripts/generate-app-icon.ts",
+    "job": "node src/jobs/cli.ts",
     "app": "pnpm build && pnpm build:desktop && electron .",
     "app:pack": "pnpm build && pnpm build:desktop && electron-builder --mac dir",
     "typecheck": "tsc --noEmit",

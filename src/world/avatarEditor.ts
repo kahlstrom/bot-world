@@ -512,7 +512,7 @@ function buildEditorStyles(): string {
   right: 16px;
   z-index: 20;
   width: 280px;
-  max-height: calc(100vh - 32px);
+  max-height: calc(100vh - var(--bw-footer-height, 0px) - 32px);
   overflow-y: auto;
   box-sizing: border-box;
   padding: 14px;

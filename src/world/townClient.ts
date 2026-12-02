@@ -1,13 +1,30 @@
 import { isRecord } from "../shared/isRecord.ts";
-import { TownSpecValidationError, validateTownSpec, type TownSpec } from "./townSpec.ts";
+import {
+  TownSpecValidationError,
+  isFreeformTownSpec,
+  isFreeformTownSpecCandidate,
+  validateFreeformTownSpec,
+  validateTownSpec,
+  type FreeformTownSpec,
+  type TownSpec,
+} from "./townSpec.ts";
 
 const TOWN_API_URL = "/api/town";
+
+type AnyTownSpec = TownSpec | FreeformTownSpec;
+
+function parseValidatedTownSpec(raw: unknown): AnyTownSpec {
+  if (isFreeformTownSpecCandidate(raw)) {
+    return validateFreeformTownSpec(raw);
+  }
+  return validateTownSpec(raw);
+}
 
 /** Parsed outcome of loading the town specification from `GET /api/town`. */
 type TownStateResult =
   | {
       readonly kind: "saved";
-      readonly spec: TownSpec;
+      readonly spec: AnyTownSpec;
       readonly warning: false;
     }
   | {
@@ -28,7 +45,7 @@ interface SaveTownOptions {
 }
 
 interface TownLoaderTarget {
-  readonly setTownSpec: (spec: TownSpec | null) => void;
+  readonly setTownSpec: (spec: AnyTownSpec | null) => void;
   readonly setTownLoadWarning: (visible: boolean) => void;
 }
 
@@ -58,7 +75,7 @@ function parseTownApiResponse(raw: unknown): TownStateResult {
   }
 
   try {
-    const spec = validateTownSpec(raw.spec);
+    const spec = parseValidatedTownSpec(raw.spec);
     return { kind: "saved", spec, warning: false };
   } catch (error) {
     if (error instanceof TownSpecValidationError) {
@@ -143,7 +160,7 @@ async function putTownPayload(
   payload: unknown,
   errorPrefix: string,
   options: SaveTownOptions,
-): Promise<TownSpec> {
+): Promise<AnyTownSpec> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const url = options.url ?? TOWN_API_URL;
 
@@ -169,30 +186,32 @@ async function putTownPayload(
   }
 
   try {
-    return validateTownSpec(parsedBody.spec);
+    return parseValidatedTownSpec(parsedBody.spec);
   } catch {
     throw new Error("Invalid server response");
   }
 }
 
 /**
- * Persists an edited `TownSpec` via `PUT /api/town` with JSON content-type.
- * Surfaces the server's error message on 4xx/5xx responses and validates the
- * saved `TownSpec` returned by the server.
+ * Persists an edited town spec (Schema 4 `FreeformTownSpec` or legacy `TownSpec`) via
+ * `PUT /api/town` with JSON content-type. Surfaces the server's error message on 4xx/5xx
+ * responses and validates the saved spec returned by the server.
  */
 export async function saveTownSpec(
-  spec: TownSpec,
+  spec: AnyTownSpec,
   options: SaveTownOptions = {},
-): Promise<TownSpec> {
-  const validatedInput = validateTownSpec(spec);
+): Promise<AnyTownSpec> {
+  const validatedInput = isFreeformTownSpec(spec)
+    ? validateFreeformTownSpec(spec)
+    : validateTownSpec(spec);
   return await putTownPayload({ spec: validatedInput }, "Save", options);
 }
 
 /**
- * Resets the persisted town layout to the default town and default size for the
- * current roster via `PUT /api/town` with `{ "reset": true }`.
+ * Resets the persisted town layout to the default town and default size via
+ * `PUT /api/town` with `{ "reset": true }`.
  */
-export async function resetTown(options: SaveTownOptions = {}): Promise<TownSpec> {
+export async function resetTown(options: SaveTownOptions = {}): Promise<AnyTownSpec> {
   return await putTownPayload({ reset: true }, "Reset", options);
 }
 

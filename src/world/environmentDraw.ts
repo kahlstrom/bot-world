@@ -1,5 +1,6 @@
 import { Container, Graphics, Text } from "pixi.js";
 import { fnv1a32 } from "../shared/hash.ts";
+import { deriveAvatarShadeRamp } from "./avatarPalette.ts";
 import {
   compareDepthSortKeys,
   depthSortKey,
@@ -21,6 +22,13 @@ import {
   type FurnitureDrawOptions,
 } from "./propDraw.ts";
 import {
+  FLOOR_CATALOG,
+  type FloorMaterial,
+  type FloorTileLook,
+  type WallEdgeStyle,
+  type WallPaletteKey,
+} from "./rooms.ts";
+import {
   CAMPUS_FLOOR_BORDER_COLOR,
   CAMPUS_TRIM_ACCENT_COLOR,
   LABEL_TEXT_COLOR,
@@ -39,6 +47,7 @@ import {
   type FloorKind,
   type TownMap,
 } from "./townMap.ts";
+import { normalizeHexColor } from "./townSpec.ts";
 
 /** One depth-sorted node inside the unified scene container (wall, prop, chair, bench, or bot). */
 export interface SceneEntry {
@@ -51,6 +60,7 @@ const WALL_THICKNESS_TILES = 0.16;
 const WALL_BASEBOARD_UNIT = 7;
 const LOW_PARTITION_HEIGHT = 14;
 const LOW_PARTITION_BASEBOARD_UNIT = 4;
+const LOW_PARTITION_GLASS_BAND_HEIGHT = 8;
 const PORTAL_DOORWAY_HEIGHT = 42;
 const PORTAL_LINTEL_BOTTOM = 36;
 const WING_DOORWAY_HEIGHT = 16;
@@ -89,7 +99,7 @@ const HOUSE_WALL_PALETTE: WallPalette = {
   windowFrame: 0x5c4033,
 };
 
-const WALL_PALETTES: Readonly<Record<BuildingDef["kind"], WallPalette>> = {
+const WALL_PALETTES: Readonly<Record<WallPaletteKey, WallPalette>> = {
   office: OFFICE_WALL_PALETTE,
   house: HOUSE_WALL_PALETTE,
   "post-office": {
@@ -277,14 +287,77 @@ function drawCrossJointLines(
     .stroke({ color, width: 1, alpha });
 }
 
+/** Four-tone floor palette derived from a single `#rrggbb` base hex color. */
+interface FloorColorPalette {
+  readonly base: number;
+  readonly light: number;
+  readonly dark: number;
+  readonly line: number;
+}
+
+/**
+ * Derives a deterministic 4-tone floor palette (`base`, `light`, `dark`, `line`)
+ * from a `#rrggbb` hex color using the shared HSV shade-ramp helper.
+ */
+export function deriveFloorColorPalette(hexColor: string): FloorColorPalette {
+  const normalized = normalizeHexColor(hexColor);
+  if (normalized === undefined) {
+    throw new RangeError(`Expected #rrggbb hex color, received "${hexColor}"`);
+  }
+  const rgb = Number.parseInt(normalized.slice(1), 16);
+  const [light, base, dark, line] = deriveAvatarShadeRamp(rgb);
+  return { base, light, dark, line };
+}
+
+function drawFloorTileWithLook(
+  g: Graphics,
+  corners: readonly [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint],
+  tile: TileCoord,
+  kind: FloorKind,
+  look: FloorTileLook,
+): void {
+  const defaults = FLOOR_CATALOG[kind];
+  const material: FloorMaterial = look.material ?? defaults.defaultMaterial;
+  const palette = deriveFloorColorPalette(look.color ?? defaults.defaultColor);
+
+  switch (material) {
+    case "wood":
+      drawWoodPlanks(g, corners, palette.base, palette.line);
+      return;
+    case "tile":
+      drawCheckerTile(g, corners, palette.light, palette.dark, palette.line);
+      return;
+    case "carpet":
+      drawCarpetTile(g, corners, tile, {
+        even: palette.base,
+        odd: palette.dark,
+        border: palette.line,
+        stripe: palette.light,
+      });
+      return;
+    case "stone":
+      drawBeveledStoneTile(g, corners, palette.base, palette.line, palette.light, 0.5);
+      return;
+    default: {
+      const unreachable: never = material;
+      throw new Error(`Unhandled floor material: ${String(unreachable)}`);
+    }
+  }
+}
+
 function drawFloorTile(
   g: Graphics,
   tile: TileCoord,
   kind: FloorKind,
   projection: GridProjection,
   scale: number,
+  look?: FloorTileLook,
 ): void {
   const corners = tileDiamondPoints(tile, projection);
+  if (look !== undefined && (look.material !== undefined || look.color !== undefined)) {
+    drawFloorTileWithLook(g, corners, tile, kind, look);
+    return;
+  }
   const [top, right, bottom, left] = corners;
   const hash = fnv1a32(`${tile.x},${tile.y}`);
 
@@ -523,6 +596,7 @@ export function drawTownFloors(
   const townMap = layout.townMap;
 
   if (townMap !== undefined) {
+    const floorLooks = townMap.floorLooks;
     for (let y = 0; y < townMap.rows; y += 1) {
       const row = townMap.floors[y];
       if (row === undefined) {
@@ -531,7 +605,13 @@ export function drawTownFloors(
       for (let x = 0; x < townMap.cols; x += 1) {
         const kind = row[x];
         if (kind !== undefined) {
-          drawFloorTile(graphics, { x, y }, kind, projection, scale);
+          const tile: TileCoord = { x, y };
+          const key = floorLooks !== undefined ? tileKey(tile) : undefined;
+          const look =
+            floorLooks !== undefined && key !== undefined && Object.hasOwn(floorLooks, key)
+              ? floorLooks[key]
+              : undefined;
+          drawFloorTile(graphics, tile, kind, projection, scale, look);
         }
       }
     }
@@ -625,6 +705,31 @@ function drawWallWindow(
     .lineTo(midTop.x, midTop.y)
     .moveTo(midLeft.x, midLeft.y)
     .lineTo(midRight.x, midRight.y)
+    .stroke({ color: palette.windowFrame, width: 1 });
+}
+
+function drawLowPartitionGlassBand(
+  g: Graphics,
+  p0Top: ScreenPoint,
+  p1Top: ScreenPoint,
+  q0Top: ScreenPoint,
+  q1Top: ScreenPoint,
+  bandHeight: number,
+  palette: WallPalette,
+): void {
+  const b0 = lerpPoint(p0Top, q0Top, 0.5);
+  const b1 = lerpPoint(p1Top, q1Top, 0.5);
+  const t0: ScreenPoint = { x: b0.x, y: b0.y - bandHeight };
+  const t1: ScreenPoint = { x: b1.x, y: b1.y - bandHeight };
+
+  g.poly([b0.x, b0.y, b1.x, b1.y, t1.x, t1.y, t0.x, t0.y])
+    .fill({ color: palette.windowGlass, alpha: 0.72 })
+    .stroke({ color: palette.windowFrame, width: 1.2 });
+
+  const midBot = lerpPoint(b0, b1, 0.5);
+  const midTop = lerpPoint(t0, t1, 0.5);
+  g.moveTo(midBot.x, midBot.y)
+    .lineTo(midTop.x, midTop.y)
     .stroke({ color: palette.windowFrame, width: 1 });
 }
 
@@ -728,6 +833,7 @@ interface EdgePrismOptions {
     wallHeight: number,
     palette: WallPalette,
   ) => void;
+  readonly glassBand?: boolean;
 }
 
 /**
@@ -787,6 +893,19 @@ function drawEdgePrism(g: Graphics, options: EdgePrismOptions): void {
     g.poly([geom.p1.x, geom.p1.y, q1.x, q1.y, q1Top.x, q1Top.y, p1Top.x, p1Top.y])
       .fill(palette.cutEnd)
       .stroke(outline);
+  }
+
+  // Procedural glazed privacy band mounted on top of windowed low partitions.
+  if (options.glassBand === true) {
+    drawLowPartitionGlassBand(
+      g,
+      p0Top,
+      p1Top,
+      q0Top,
+      q1Top,
+      LOW_PARTITION_GLASS_BAND_HEIGHT * geom.scale,
+      palette,
+    );
   }
 }
 
@@ -1139,6 +1258,119 @@ function createStaticSceneEntry(options: {
   };
 }
 
+function resolveWallWindowMode(
+  style: WallEdgeStyle | undefined,
+  isShell: boolean,
+): "wall-window" | "glass-band" | "none" {
+  switch (style) {
+    case "window":
+      return isShell ? "wall-window" : "glass-band";
+    case "blank":
+    case undefined:
+      return "none";
+    default: {
+      const unreachable: never = style;
+      throw new Error(`Unhandled wall edge style: ${String(unreachable)}`);
+    }
+  }
+}
+
+function appendFreeformWallAndDoorEntries(
+  entries: SceneEntry[],
+  townMap: TownMap,
+  projection: GridProjection,
+): void {
+  const wallSegments = townMap.wallSegments;
+  if (wallSegments === undefined) {
+    return;
+  }
+
+  const tallNorthKeys = new Set<string>();
+  const tallWestKeys = new Set<string>();
+  const partitionNorthKeys = new Set<string>();
+  const partitionWestKeys = new Set<string>();
+
+  for (const segment of wallSegments) {
+    if (segment.edge !== "north" && segment.edge !== "west") {
+      continue;
+    }
+    const key = tileKey(segment.tile);
+    if (segment.kind === "shell") {
+      if (segment.edge === "north") {
+        tallNorthKeys.add(key);
+      } else {
+        tallWestKeys.add(key);
+      }
+    } else if (segment.edge === "north") {
+      partitionNorthKeys.add(key);
+    } else {
+      partitionWestKeys.add(key);
+    }
+  }
+
+  for (const segment of wallSegments) {
+    if (segment.edge !== "north" && segment.edge !== "west") {
+      continue;
+    }
+    const edge: CutawayWallEdge = segment.edge;
+    const { tile } = segment;
+    const key = tileKey(tile);
+    const palette = WALL_PALETTES[segment.wallStyle];
+    const isShell = segment.kind === "shell";
+    const sameNorth = isShell ? tallNorthKeys : partitionNorthKeys;
+    const sameWest = isShell ? tallWestKeys : partitionWestKeys;
+    const isCorner = sameNorth.has(key) && sameWest.has(key);
+    const nextTile: TileCoord =
+      edge === "north" ? { x: tile.x + 1, y: tile.y } : { x: tile.x, y: tile.y + 1 };
+    const sameEdgeSet = edge === "north" ? sameNorth : sameWest;
+    const isCutEnd = !sameEdgeSet.has(tileKey(nextTile));
+    const windowMode = resolveWallWindowMode(segment.style, isShell);
+
+    entries.push(
+      createStaticSceneEntry({
+        id: `${isShell ? "wall" : "partition"}:freeform:${edge}:${tile.x},${tile.y}`,
+        tile,
+        depthKey: depthSortKey({ kind: "wall", tile, edge }),
+        projection,
+        drawProcedural: (graphics) => {
+          drawEdgePrism(graphics, {
+            edge,
+            heightUnit: isShell ? CUTAWAY_WALL_HEIGHT : LOW_PARTITION_HEIGHT,
+            baseboardUnit: isShell ? WALL_BASEBOARD_UNIT : LOW_PARTITION_BASEBOARD_UNIT,
+            palette,
+            isCorner,
+            isCutEnd,
+            projection,
+            ...(windowMode === "wall-window" ? { drawWindow: drawWallWindow } : {}),
+            ...(windowMode === "glass-band" ? { glassBand: true } : {}),
+          });
+        },
+      }),
+    );
+  }
+
+  for (const door of townMap.doors ?? []) {
+    if (door.edge !== "north" && door.edge !== "west") {
+      continue;
+    }
+    const edge: CutawayWallEdge = door.edge;
+    const { tile } = door;
+    const palette = WALL_PALETTES[door.wallStyle];
+    const style: DoorwayFrameStyle = door.kind === "shell" ? "portal" : "wing";
+    entries.push(
+      createStaticSceneEntry({
+        id: `doorway:freeform:${edge}:${tile.x},${tile.y}`,
+        tile,
+        depthKey: depthSortKey({ kind: "wall", tile, edge }),
+        projection,
+        drawProcedural: (graphics) => {
+          drawDoorwayFrame(graphics, { edge, style, palette, projection });
+        },
+      }),
+    );
+  }
+}
+
 /**
  * Builds all static depth-sorted scene entries (cut-away back walls, furniture props,
  * office chairs, and park benches) once for the given layout and projection.
@@ -1155,39 +1387,43 @@ export function buildEnvironmentSceneEntries(
 
   const entries: SceneEntry[] = [];
 
-  for (const building of townMap.buildings) {
-    const { rect } = building;
-    const hasBothWalls =
-      building.wallEdges.includes("north") && building.wallEdges.includes("west");
+  if (townMap.wallSegments !== undefined) {
+    appendFreeformWallAndDoorEntries(entries, townMap, projection);
+  } else {
+    for (const building of townMap.buildings) {
+      const { rect } = building;
+      const hasBothWalls =
+        building.wallEdges.includes("north") && building.wallEdges.includes("west");
 
-    for (const edge of building.wallEdges) {
-      const span = edge === "north" ? rect.width : rect.height;
-      for (let i = 0; i < span; i += 1) {
-        const tile: TileCoord =
-          edge === "north" ? { x: rect.x + i, y: rect.y } : { x: rect.x, y: rect.y + i };
-        entries.push(
-          createStaticSceneEntry({
-            id: `wall:${building.id}:${edge}:${tile.x},${tile.y}`,
-            tile,
-            depthKey: depthSortKey({ kind: "wall", tile, edge }),
-            projection,
-            drawProcedural: (graphics) => {
-              drawWallSegment(graphics, {
-                building,
-                edge,
-                localIndex: i,
-                isCorner: i === 0 && hasBothWalls,
-                isCutEnd: i === span - 1,
-                projection,
-              });
-            },
-          }),
-        );
+      for (const edge of building.wallEdges) {
+        const span = edge === "north" ? rect.width : rect.height;
+        for (let i = 0; i < span; i += 1) {
+          const tile: TileCoord =
+            edge === "north" ? { x: rect.x + i, y: rect.y } : { x: rect.x, y: rect.y + i };
+          entries.push(
+            createStaticSceneEntry({
+              id: `wall:${building.id}:${edge}:${tile.x},${tile.y}`,
+              tile,
+              depthKey: depthSortKey({ kind: "wall", tile, edge }),
+              projection,
+              drawProcedural: (graphics) => {
+                drawWallSegment(graphics, {
+                  building,
+                  edge,
+                  localIndex: i,
+                  isCorner: i === 0 && hasBothWalls,
+                  isCutEnd: i === span - 1,
+                  projection,
+                });
+              },
+            }),
+          );
+        }
       }
     }
-  }
 
-  appendCampusEntries(entries, townMap, projection);
+    appendCampusEntries(entries, townMap, projection);
+  }
 
   for (const item of townMap.furniture) {
     entries.push(
@@ -1213,7 +1449,6 @@ export function buildEnvironmentSceneEntries(
       slot.kind !== "desk-seat" &&
       slot.kind !== "meeting-seat" &&
       slot.kind !== "bench-seat" &&
-      slot.kind !== "library-seat" &&
       slot.kind !== "ceo-chair-seat"
     ) {
       continue;

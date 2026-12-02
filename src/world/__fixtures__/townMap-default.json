@@ -29,10 +29,10 @@
   ],
   "campus": {
     "officeRect": {
-      "x": 1,
-      "y": 1,
-      "width": 9,
-      "height": 7
+      "x": 0,
+      "y": 0,
+      "width": 0,
+      "height": 0
     },
     "corridorRect": {
       "x": 0,
@@ -46,81 +46,122 @@
       "width": 0,
       "height": 0
     },
-    "doorwayTiles": []
-  },
-  "homePlots": [
-    {
-      "id": "home-1",
-      "label": "Home 1",
-      "row": 0,
-      "col": 0,
-      "plotRect": {
-        "x": 12,
-        "y": 11,
-        "width": 8,
-        "height": 8
+    "doorwayTiles": [
+      {
+        "x": 9,
+        "y": 1
       },
-      "maxHouseRect": {
-        "x": 12,
-        "y": 11,
-        "width": 7,
-        "height": 7
+      {
+        "x": 9,
+        "y": 4
       },
-      "houseRect": {
+      {
+        "x": 2,
+        "y": 7
+      },
+      {
+        "x": 3,
+        "y": 7
+      },
+      {
+        "x": 4,
+        "y": 7
+      },
+      {
+        "x": 5,
+        "y": 7
+      },
+      {
+        "x": 6,
+        "y": 7
+      },
+      {
+        "x": 7,
+        "y": 7
+      },
+      {
+        "x": 9,
+        "y": 7
+      },
+      {
+        "x": 9,
+        "y": 7
+      },
+      {
+        "x": 5,
+        "y": 11
+      },
+      {
+        "x": 16,
+        "y": 11
+      },
+      {
+        "x": 5,
+        "y": 12
+      },
+      {
+        "x": 16,
+        "y": 12
+      },
+      {
+        "x": 5,
+        "y": 13
+      },
+      {
+        "x": 16,
+        "y": 13
+      },
+      {
+        "x": 5,
+        "y": 14
+      },
+      {
+        "x": 16,
+        "y": 14
+      },
+      {
+        "x": 1,
+        "y": 15
+      },
+      {
+        "x": 2,
+        "y": 15
+      },
+      {
+        "x": 4,
+        "y": 15
+      },
+      {
+        "x": 5,
+        "y": 15
+      },
+      {
+        "x": 5,
+        "y": 15
+      },
+      {
         "x": 12,
-        "y": 11,
-        "width": 5,
-        "height": 5
+        "y": 15
+      },
+      {
+        "x": 13,
+        "y": 15
+      },
+      {
+        "x": 15,
+        "y": 15
+      },
+      {
+        "x": 16,
+        "y": 15
+      },
+      {
+        "x": 16,
+        "y": 15
       }
-    }
-  ],
-  "buildings": [
-    {
-      "id": "office-desks",
-      "kind": "office",
-      "label": "Office",
-      "rect": {
-        "x": 1,
-        "y": 1,
-        "width": 9,
-        "height": 7
-      },
-      "wallEdges": [
-        "north",
-        "west"
-      ]
-    },
-    {
-      "id": "cafe",
-      "kind": "cafe",
-      "label": "Café",
-      "rect": {
-        "x": 1,
-        "y": 11,
-        "width": 5,
-        "height": 5
-      },
-      "wallEdges": [
-        "north",
-        "west"
-      ]
-    },
-    {
-      "id": "home-1",
-      "kind": "house",
-      "label": "Home 1",
-      "rect": {
-        "x": 12,
-        "y": 11,
-        "width": 5,
-        "height": 5
-      },
-      "wallEdges": [
-        "north",
-        "west"
-      ]
-    }
-  ],
+    ]
+  },
+  "buildings": [],
   "rooms": [
     {
       "id": "office-desks",
@@ -167,6 +208,704 @@
       }
     }
   ],
+  "regions": [
+    {
+      "id": "office-desks",
+      "label": "Office",
+      "rect": {
+        "x": 1,
+        "y": 1,
+        "width": 9,
+        "height": 7
+      },
+      "roomType": "office-desks"
+    },
+    {
+      "id": "park",
+      "label": "Park",
+      "rect": {
+        "x": 12,
+        "y": 1,
+        "width": 11,
+        "height": 8
+      },
+      "roomType": "park"
+    },
+    {
+      "id": "cafe",
+      "label": "Café",
+      "rect": {
+        "x": 1,
+        "y": 11,
+        "width": 5,
+        "height": 5
+      },
+      "roomType": "cafe"
+    },
+    {
+      "id": "home-1",
+      "label": "Home 1",
+      "rect": {
+        "x": 12,
+        "y": 11,
+        "width": 5,
+        "height": 5
+      },
+      "roomType": "home"
+    }
+  ],
+  "wallSegments": [
+    {
+      "tile": {
+        "x": 1,
+        "y": 1
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 1,
+        "y": 1
+      },
+      "edge": "west",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 2,
+        "y": 1
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 3,
+        "y": 1
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 4,
+        "y": 1
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 5,
+        "y": 1
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 6,
+        "y": 1
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 7,
+        "y": 1
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 8,
+        "y": 1
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 9,
+        "y": 1
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 1,
+        "y": 2
+      },
+      "edge": "west",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 9,
+        "y": 2
+      },
+      "edge": "east",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 1,
+        "y": 3
+      },
+      "edge": "west",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 9,
+        "y": 3
+      },
+      "edge": "east",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 1,
+        "y": 4
+      },
+      "edge": "west",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 1,
+        "y": 5
+      },
+      "edge": "west",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 9,
+        "y": 5
+      },
+      "edge": "east",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 1,
+        "y": 6
+      },
+      "edge": "west",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 9,
+        "y": 6
+      },
+      "edge": "east",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 1,
+        "y": 7
+      },
+      "edge": "west",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 1,
+        "y": 7
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 8,
+        "y": 7
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 1,
+        "y": 11
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 1,
+        "y": 11
+      },
+      "edge": "west",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 2,
+        "y": 11
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 3,
+        "y": 11
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 4,
+        "y": 11
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 5,
+        "y": 11
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 12,
+        "y": 11
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 12,
+        "y": 11
+      },
+      "edge": "west",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 13,
+        "y": 11
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 14,
+        "y": 11
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 15,
+        "y": 11
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 16,
+        "y": 11
+      },
+      "edge": "north",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 1,
+        "y": 12
+      },
+      "edge": "west",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 12,
+        "y": 12
+      },
+      "edge": "west",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 1,
+        "y": 13
+      },
+      "edge": "west",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 12,
+        "y": 13
+      },
+      "edge": "west",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 1,
+        "y": 14
+      },
+      "edge": "west",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 12,
+        "y": 14
+      },
+      "edge": "west",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 1,
+        "y": 15
+      },
+      "edge": "west",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 3,
+        "y": 15
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 12,
+        "y": 15
+      },
+      "edge": "west",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 14,
+        "y": 15
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "house"
+    }
+  ],
+  "doors": [
+    {
+      "tile": {
+        "x": 9,
+        "y": 1
+      },
+      "edge": "east",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 9,
+        "y": 4
+      },
+      "edge": "east",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 2,
+        "y": 7
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 3,
+        "y": 7
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 4,
+        "y": 7
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 5,
+        "y": 7
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 6,
+        "y": 7
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 7,
+        "y": 7
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 9,
+        "y": 7
+      },
+      "edge": "east",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 9,
+        "y": 7
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "office"
+    },
+    {
+      "tile": {
+        "x": 5,
+        "y": 11
+      },
+      "edge": "east",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 16,
+        "y": 11
+      },
+      "edge": "east",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 5,
+        "y": 12
+      },
+      "edge": "east",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 16,
+        "y": 12
+      },
+      "edge": "east",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 5,
+        "y": 13
+      },
+      "edge": "east",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 16,
+        "y": 13
+      },
+      "edge": "east",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 5,
+        "y": 14
+      },
+      "edge": "east",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 16,
+        "y": 14
+      },
+      "edge": "east",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 1,
+        "y": 15
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 2,
+        "y": 15
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 4,
+        "y": 15
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 5,
+        "y": 15
+      },
+      "edge": "east",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 5,
+        "y": 15
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "cafe"
+    },
+    {
+      "tile": {
+        "x": 12,
+        "y": 15
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 13,
+        "y": 15
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 15,
+        "y": 15
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 16,
+        "y": 15
+      },
+      "edge": "east",
+      "kind": "shell",
+      "wallStyle": "house"
+    },
+    {
+      "tile": {
+        "x": 16,
+        "y": 15
+      },
+      "edge": "south",
+      "kind": "shell",
+      "wallStyle": "house"
+    }
+  ],
   "furniture": [
     {
       "id": "cafe-counter-1",
@@ -182,10 +921,10 @@
       "facing": "south"
     },
     {
-      "id": "cafe-counter-2",
-      "kind": "cafe-counter",
+      "id": "cafe-food-counter",
+      "kind": "food-counter",
       "origin": {
-        "x": 2,
+        "x": 3,
         "y": 11
       },
       "footprint": {
@@ -195,10 +934,10 @@
       "facing": "south"
     },
     {
-      "id": "cafe-counter-3",
-      "kind": "cafe-counter",
+      "id": "cafe-snack-counter",
+      "kind": "snack-counter",
       "origin": {
-        "x": 3,
+        "x": 2,
         "y": 11
       },
       "footprint": {
@@ -847,266 +1586,385 @@
   ],
   "slots": [
     {
-      "kind": "desk-seat",
-      "id": "office-desks-desk-seat-1",
-      "tile": {
-        "x": 2,
-        "y": 2
-      },
-      "facing": "east"
-    },
-    {
-      "kind": "desk-seat",
-      "id": "office-desks-desk-seat-2",
-      "tile": {
-        "x": 2,
-        "y": 3
-      },
-      "facing": "east"
-    },
-    {
-      "kind": "desk-seat",
-      "id": "office-desks-desk-seat-3",
-      "tile": {
-        "x": 2,
-        "y": 5
-      },
-      "facing": "east"
-    },
-    {
-      "kind": "desk-seat",
-      "id": "office-desks-desk-seat-4",
-      "tile": {
-        "x": 2,
-        "y": 6
-      },
-      "facing": "east"
-    },
-    {
-      "kind": "desk-seat",
-      "id": "office-desks-desk-seat-5",
-      "tile": {
-        "x": 5,
-        "y": 2
-      },
-      "facing": "east"
-    },
-    {
-      "kind": "desk-seat",
-      "id": "office-desks-desk-seat-6",
-      "tile": {
-        "x": 5,
-        "y": 3
-      },
-      "facing": "east"
-    },
-    {
-      "kind": "desk-seat",
-      "id": "office-desks-desk-seat-7",
-      "tile": {
-        "x": 5,
-        "y": 5
-      },
-      "facing": "east"
-    },
-    {
-      "kind": "desk-seat",
-      "id": "office-desks-desk-seat-8",
-      "tile": {
-        "x": 5,
-        "y": 6
-      },
-      "facing": "east"
-    },
-    {
-      "kind": "desk-seat",
-      "id": "office-desks-desk-seat-9",
-      "tile": {
-        "x": 8,
-        "y": 2
-      },
-      "facing": "east"
-    },
-    {
-      "kind": "desk-seat",
-      "id": "office-desks-desk-seat-10",
-      "tile": {
-        "x": 8,
-        "y": 3
-      },
-      "facing": "east"
-    },
-    {
-      "kind": "desk-seat",
-      "id": "office-desks-desk-seat-11",
-      "tile": {
-        "x": 8,
-        "y": 5
-      },
-      "facing": "east"
-    },
-    {
-      "kind": "desk-seat",
-      "id": "office-desks-desk-seat-12",
-      "tile": {
-        "x": 8,
-        "y": 6
-      },
-      "facing": "east"
-    },
-    {
       "kind": "bench-seat",
-      "id": "park-bench-1",
+      "id": "park-bench-1-bench-seat-1",
       "tile": {
         "x": 16,
         "y": 1
       },
-      "facing": "east"
+      "facing": "east",
+      "itemId": "park-bench-1"
     },
     {
       "kind": "bench-seat",
-      "id": "park-bench-2",
+      "id": "park-bench-2-bench-seat-1",
       "tile": {
         "x": 13,
         "y": 3
       },
-      "facing": "south"
+      "facing": "south",
+      "itemId": "park-bench-2"
     },
     {
       "kind": "bench-seat",
-      "id": "park-bench-3",
+      "id": "park-bench-3-bench-seat-1",
       "tile": {
         "x": 19,
         "y": 1
       },
-      "facing": "south"
+      "facing": "south",
+      "itemId": "park-bench-3"
     },
     {
       "kind": "bench-seat",
-      "id": "park-bench-4",
+      "id": "park-bench-4-bench-seat-1",
       "tile": {
         "x": 21,
         "y": 1
       },
-      "facing": "south"
+      "facing": "south",
+      "itemId": "park-bench-4"
     },
     {
       "kind": "bench-seat",
-      "id": "park-bench-5",
+      "id": "park-bench-5-bench-seat-1",
       "tile": {
         "x": 20,
         "y": 3
       },
-      "facing": "west"
+      "facing": "west",
+      "itemId": "park-bench-5"
     },
     {
       "kind": "bench-seat",
-      "id": "park-bench-6",
+      "id": "park-bench-6-bench-seat-1",
       "tile": {
         "x": 14,
         "y": 6
       },
-      "facing": "east"
+      "facing": "east",
+      "itemId": "park-bench-6"
     },
     {
       "kind": "bench-seat",
-      "id": "park-bench-7",
+      "id": "park-bench-7-bench-seat-1",
       "tile": {
         "x": 13,
         "y": 8
       },
-      "facing": "north"
+      "facing": "north",
+      "itemId": "park-bench-7"
     },
     {
       "kind": "bench-seat",
-      "id": "park-bench-8",
+      "id": "park-bench-8-bench-seat-1",
       "tile": {
         "x": 20,
         "y": 6
       },
-      "facing": "west"
+      "facing": "west",
+      "itemId": "park-bench-8"
     },
     {
       "kind": "bench-seat",
-      "id": "park-bench-9",
+      "id": "park-bench-9-bench-seat-1",
       "tile": {
         "x": 19,
         "y": 8
       },
-      "facing": "north"
+      "facing": "north",
+      "itemId": "park-bench-9"
     },
     {
       "kind": "bench-seat",
-      "id": "park-bench-10",
+      "id": "park-bench-10-bench-seat-1",
       "tile": {
         "x": 21,
         "y": 8
       },
-      "facing": "north"
+      "facing": "north",
+      "itemId": "park-bench-10"
+    },
+    {
+      "kind": "desk-seat",
+      "id": "office-desks-desk-1-desk-seat-1",
+      "tile": {
+        "x": 2,
+        "y": 2
+      },
+      "facing": "east",
+      "itemId": "office-desks-desk-1"
+    },
+    {
+      "kind": "desk-seat",
+      "id": "office-desks-desk-2-desk-seat-1",
+      "tile": {
+        "x": 2,
+        "y": 3
+      },
+      "facing": "east",
+      "itemId": "office-desks-desk-2"
+    },
+    {
+      "kind": "desk-seat",
+      "id": "office-desks-desk-3-desk-seat-1",
+      "tile": {
+        "x": 2,
+        "y": 5
+      },
+      "facing": "east",
+      "itemId": "office-desks-desk-3"
+    },
+    {
+      "kind": "desk-seat",
+      "id": "office-desks-desk-4-desk-seat-1",
+      "tile": {
+        "x": 2,
+        "y": 6
+      },
+      "facing": "east",
+      "itemId": "office-desks-desk-4"
+    },
+    {
+      "kind": "desk-seat",
+      "id": "office-desks-desk-5-desk-seat-1",
+      "tile": {
+        "x": 5,
+        "y": 2
+      },
+      "facing": "east",
+      "itemId": "office-desks-desk-5"
+    },
+    {
+      "kind": "desk-seat",
+      "id": "office-desks-desk-6-desk-seat-1",
+      "tile": {
+        "x": 5,
+        "y": 3
+      },
+      "facing": "east",
+      "itemId": "office-desks-desk-6"
+    },
+    {
+      "kind": "desk-seat",
+      "id": "office-desks-desk-7-desk-seat-1",
+      "tile": {
+        "x": 5,
+        "y": 5
+      },
+      "facing": "east",
+      "itemId": "office-desks-desk-7"
+    },
+    {
+      "kind": "desk-seat",
+      "id": "office-desks-desk-8-desk-seat-1",
+      "tile": {
+        "x": 5,
+        "y": 6
+      },
+      "facing": "east",
+      "itemId": "office-desks-desk-8"
+    },
+    {
+      "kind": "desk-seat",
+      "id": "office-desks-desk-9-desk-seat-1",
+      "tile": {
+        "x": 8,
+        "y": 2
+      },
+      "facing": "east",
+      "itemId": "office-desks-desk-9"
+    },
+    {
+      "kind": "desk-seat",
+      "id": "office-desks-desk-10-desk-seat-1",
+      "tile": {
+        "x": 8,
+        "y": 3
+      },
+      "facing": "east",
+      "itemId": "office-desks-desk-10"
+    },
+    {
+      "kind": "desk-seat",
+      "id": "office-desks-desk-11-desk-seat-1",
+      "tile": {
+        "x": 8,
+        "y": 5
+      },
+      "facing": "east",
+      "itemId": "office-desks-desk-11"
+    },
+    {
+      "kind": "desk-seat",
+      "id": "office-desks-desk-12-desk-seat-1",
+      "tile": {
+        "x": 8,
+        "y": 6
+      },
+      "facing": "east",
+      "itemId": "office-desks-desk-12"
+    },
+    {
+      "kind": "rest-spot",
+      "id": "park-fountain-rest-spot-1",
+      "tile": {
+        "x": 17,
+        "y": 3
+      },
+      "facing": "south",
+      "itemId": "park-fountain"
+    },
+    {
+      "kind": "rest-spot",
+      "id": "park-fountain-rest-spot-2",
+      "tile": {
+        "x": 18,
+        "y": 3
+      },
+      "facing": "south",
+      "itemId": "park-fountain"
+    },
+    {
+      "kind": "rest-spot",
+      "id": "park-fountain-rest-spot-3",
+      "tile": {
+        "x": 16,
+        "y": 4
+      },
+      "facing": "east",
+      "itemId": "park-fountain"
+    },
+    {
+      "kind": "rest-spot",
+      "id": "park-fountain-rest-spot-4",
+      "tile": {
+        "x": 16,
+        "y": 5
+      },
+      "facing": "east",
+      "itemId": "park-fountain"
+    },
+    {
+      "kind": "rest-spot",
+      "id": "park-fountain-rest-spot-5",
+      "tile": {
+        "x": 19,
+        "y": 4
+      },
+      "facing": "west",
+      "itemId": "park-fountain"
+    },
+    {
+      "kind": "rest-spot",
+      "id": "park-fountain-rest-spot-6",
+      "tile": {
+        "x": 19,
+        "y": 5
+      },
+      "facing": "west",
+      "itemId": "park-fountain"
+    },
+    {
+      "kind": "rest-spot",
+      "id": "park-fountain-rest-spot-7",
+      "tile": {
+        "x": 17,
+        "y": 6
+      },
+      "facing": "north",
+      "itemId": "park-fountain"
+    },
+    {
+      "kind": "rest-spot",
+      "id": "park-fountain-rest-spot-8",
+      "tile": {
+        "x": 18,
+        "y": 6
+      },
+      "facing": "north",
+      "itemId": "park-fountain"
     },
     {
       "kind": "cafe-seat",
-      "id": "cafe-seat-1",
+      "id": "cafe-snack-counter-cafe-seat-1",
       "tile": {
         "x": 2,
         "y": 12
       },
-      "facing": "south"
+      "facing": "north",
+      "itemId": "cafe-snack-counter"
     },
     {
       "kind": "cafe-seat",
-      "id": "cafe-seat-2",
-      "tile": {
-        "x": 4,
-        "y": 12
-      },
-      "facing": "south"
-    },
-    {
-      "kind": "cafe-seat",
-      "id": "cafe-seat-3",
+      "id": "cafe-food-counter-cafe-seat-1",
       "tile": {
         "x": 3,
-        "y": 14
+        "y": 12
       },
-      "facing": "south"
+      "facing": "north",
+      "itemId": "cafe-food-counter"
     },
     {
       "kind": "cafe-seat",
-      "id": "cafe-seat-4",
+      "id": "cafe-table-1-cafe-seat-1",
       "tile": {
         "x": 1,
         "y": 13
       },
-      "facing": "east"
+      "facing": "east",
+      "itemId": "cafe-table-1"
     },
     {
       "kind": "cafe-seat",
-      "id": "cafe-seat-5",
+      "id": "cafe-table-2-cafe-seat-1",
+      "tile": {
+        "x": 4,
+        "y": 12
+      },
+      "facing": "south",
+      "itemId": "cafe-table-2"
+    },
+    {
+      "kind": "cafe-seat",
+      "id": "cafe-table-2-cafe-seat-2",
       "tile": {
         "x": 3,
         "y": 13
       },
-      "facing": "east"
+      "facing": "east",
+      "itemId": "cafe-table-2"
     },
     {
       "kind": "cafe-seat",
-      "id": "cafe-seat-6",
+      "id": "cafe-table-3-cafe-seat-1",
+      "tile": {
+        "x": 3,
+        "y": 14
+      },
+      "facing": "south",
+      "itemId": "cafe-table-3"
+    },
+    {
+      "kind": "cafe-seat",
+      "id": "cafe-table-3-cafe-seat-2",
       "tile": {
         "x": 2,
         "y": 15
       },
-      "facing": "east"
+      "facing": "east",
+      "itemId": "cafe-table-3"
     },
     {
       "kind": "bedside",
-      "id": "home-1-bedside",
+      "id": "home-1-bed-bedside-1",
       "tile": {
         "x": 13,
         "y": 12
       },
       "facing": "east",
-      "houseId": "home-1"
+      "houseId": "home-1-bed",
+      "itemId": "home-1-bed"
     }
   ],
   "walkableTileKeys": [

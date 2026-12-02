@@ -12,3 +12,9 @@ scratch/
 .DS_Store
 *.log
 .vitest/
+
+# Local tooling (Cloudflare CLI, etc.). Never commit.
+/tools/
+
+# Local Cloudflare CLI output (cf deploy --dry-run).
+.cloudflare/

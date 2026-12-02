@@ -20,8 +20,14 @@ import {
   type TileCoord,
 } from "./grid.ts";
 import type { WorldLayout, ZoneKind, ZoneRegion } from "./placement.ts";
-import type { RoomTypeId, TileRect } from "./rooms.ts";
-import { CUTAWAY_WALL_HEIGHT, isTileInRect, rectTiles, type TownMap } from "./townMap.ts";
+import type { CompiledRegionDef, RoomTypeId, TileRect } from "./rooms.ts";
+import {
+  CUTAWAY_WALL_HEIGHT,
+  isTileInRect,
+  rectTiles,
+  townMapRegions,
+  type TownMap,
+} from "./townMap.ts";
 
 /** Axis-aligned screen-space rectangle for a rendered label. */
 export interface LabelRect {
@@ -363,7 +369,7 @@ function resolveMarkerGeometry(
   };
 }
 
-function buildZoneLookup(layout: WorldLayout): ZoneLookup {
+export function buildZoneLookup(layout: WorldLayout): ZoneLookup {
   const idByTileKey = new Map<string, string>();
   const kindByTileKey = new Map<string, ZoneKind>();
   for (const region of layout.zones) {
@@ -577,25 +583,55 @@ function buildCampusCorridorAndWallBoxes(
   const capOutX = halfW * WALL_CAP_THICKNESS_TILES;
   const capOutY = halfH * WALL_CAP_THICKNESS_TILES;
 
-  for (const building of townMap.buildings) {
-    const { rect } = building;
-    const hasBothWalls =
-      building.wallEdges.includes("north") && building.wallEdges.includes("west");
-    for (const edge of building.wallEdges) {
-      const span = edge === "north" ? rect.width : rect.height;
-      for (let i = 0; i < span; i += 1) {
-        const tile: TileCoord =
-          edge === "north" ? { x: rect.x + i, y: rect.y } : { x: rect.x, y: rect.y + i };
-        const pos = tileToScreen(tile, projection);
-        const cornerCapExtraY = i === 0 && hasBothWalls ? capOutY * 2 : capOutY;
-        const pad = 2;
-        const minX =
-          (edge === "north" ? pos.x - (i === 0 && hasBothWalls ? capOutX : 0) : pos.x - halfW - capOutX) - pad;
-        const maxX =
-          (edge === "north" ? pos.x + halfW + capOutX : pos.x + (i === 0 && hasBothWalls ? capOutX : 0)) + pad;
-        const minY = pos.y - halfH - wallHeight - cornerCapExtraY - pad;
-        const maxY = pos.y + pad;
-        wallRects.push({ x: minX, y: minY, width: maxX - minX, height: maxY - minY });
+  const pushWallBox = (
+    tile: TileCoord,
+    edge: "north" | "west",
+    isCorner: boolean,
+  ): void => {
+    const pos = tileToScreen(tile, projection);
+    const cornerCapExtraY = isCorner ? capOutY * 2 : capOutY;
+    const pad = 2;
+    const minX =
+      (edge === "north" ? pos.x - (isCorner ? capOutX : 0) : pos.x - halfW - capOutX) - pad;
+    const maxX =
+      (edge === "north" ? pos.x + halfW + capOutX : pos.x + (isCorner ? capOutX : 0)) + pad;
+    const minY = pos.y - halfH - wallHeight - cornerCapExtraY - pad;
+    const maxY = pos.y + pad;
+    wallRects.push({ x: minX, y: minY, width: maxX - minX, height: maxY - minY });
+  };
+
+  if (townMap.wallSegments !== undefined) {
+    const tallNorthKeys = new Set<string>();
+    const tallWestKeys = new Set<string>();
+    for (const segment of townMap.wallSegments) {
+      if (segment.kind !== "shell") {
+        continue;
+      }
+      if (segment.edge === "north") {
+        tallNorthKeys.add(tileKey(segment.tile));
+      } else if (segment.edge === "west") {
+        tallWestKeys.add(tileKey(segment.tile));
+      }
+    }
+    for (const segment of townMap.wallSegments) {
+      if (segment.kind !== "shell" || (segment.edge !== "north" && segment.edge !== "west")) {
+        continue;
+      }
+      const key = tileKey(segment.tile);
+      pushWallBox(segment.tile, segment.edge, tallNorthKeys.has(key) && tallWestKeys.has(key));
+    }
+  } else {
+    for (const building of townMap.buildings) {
+      const { rect } = building;
+      const hasBothWalls =
+        building.wallEdges.includes("north") && building.wallEdges.includes("west");
+      for (const edge of building.wallEdges) {
+        const span = edge === "north" ? rect.width : rect.height;
+        for (let i = 0; i < span; i += 1) {
+          const tile: TileCoord =
+            edge === "north" ? { x: rect.x + i, y: rect.y } : { x: rect.x, y: rect.y + i };
+          pushWallBox(tile, edge, i === 0 && hasBothWalls);
+        }
       }
     }
   }
@@ -830,18 +866,18 @@ function resolveTownSignAnchor(
   restTiles: readonly TileCoord[],
   size: { readonly width: number; readonly height: number },
   townMap: TownMap,
-  roomById: ReadonlyMap<string, TownMap["rooms"][number]>,
+  regionById: ReadonlyMap<string, CompiledRegionDef>,
   projection: GridProjection,
 ): TownSignAnchor {
   const worldScale = worldScaleForProjection(projection);
   const wallClearance = projection.tileHeight * 0.75 + CUTAWAY_WALL_HEIGHT * worldScale + size.height + 6;
 
-  // Resolve sign anchors from compiled rooms so merged buildings and duplicate room types keep their own room-anchored signs.
-  const compiledRoom = roomById.get(region.id);
-  if (compiledRoom !== undefined) {
+  // Resolve sign anchors from compiled regions so stamped and custom labeled regions anchor to their own footprint.
+  const compiledRegion = regionById.get(region.id);
+  if (compiledRegion !== undefined && compiledRegion.roomType !== undefined) {
     const roomAnchor = anchorForRoomType(
-      compiledRoom.type,
-      compiledRoom.rect,
+      compiledRegion.roomType,
+      compiledRegion.rect,
       size,
       wallClearance,
       projection,
@@ -851,15 +887,30 @@ function resolveTownSignAnchor(
     }
   }
 
-  const anchor = regionAnchorTile([firstTile, ...restTiles]);
+  const anchor =
+    compiledRegion !== undefined
+      ? { x: compiledRegion.rect.x, y: compiledRegion.rect.y }
+      : regionAnchorTile([firstTile, ...restTiles]);
   const pos = tileToScreen(anchor, projection);
-  const hasBackWall = townMap.buildings.some(
-    (building) => building.wallEdges.length > 0 && isTileInRect(anchor, building.rect),
-  );
+  const hasBackWall =
+    townMap.wallSegments !== undefined
+      ? townMap.wallSegments.some(
+          (segment) =>
+            segment.kind === "shell" &&
+            (segment.edge === "north" || segment.edge === "west") &&
+            segment.tile.x === anchor.x &&
+            segment.tile.y === anchor.y,
+        )
+      : townMap.buildings.some(
+          (building) => building.wallEdges.length > 0 && isTileInRect(anchor, building.rect),
+        );
   return {
     x: pos.x - size.width / 2,
     baseY: hasBackWall ? pos.y - wallClearance : pos.y - projection.tileHeight * 0.72 - size.height,
     bidirectional: false,
+    ...(compiledRegion !== undefined
+      ? { roomBounds: roomRectScreenBounds(compiledRegion.rect, projection) }
+      : {}),
   };
 }
 
@@ -1326,22 +1377,21 @@ export function buildZoneLabels(
   const clearance =
     townMap !== undefined ? buildSlotClearanceBoxes(townMap, projection) : null;
   const zoneByTileKey = townMap !== undefined ? buildZoneLookup(layout).idByTileKey : null;
-  const roomById = new Map(townMap?.rooms.map((room) => [room.id, room]) ?? []);
-  const roomCenters: readonly SignRoomCenter[] =
-    townMap !== undefined
-      ? townMap.rooms
-          .filter((room) => room.type !== "corridor")
-          .map((room) => {
-            const bounds = roomRectScreenBounds(room.rect, projection);
-            return {
-              id: room.id,
-              center: {
-                x: bounds.x + bounds.width / 2,
-                y: bounds.y + bounds.height / 2,
-              },
-            };
-          })
-      : [];
+  const regionSource: readonly CompiledRegionDef[] =
+    townMap !== undefined ? townMapRegions(townMap) : [];
+  const regionById = new Map(regionSource.map((region) => [region.id, region]));
+  const roomCenters: readonly SignRoomCenter[] = regionSource
+    .filter((region) => region.roomType !== "corridor")
+    .map((region) => {
+      const bounds = roomRectScreenBounds(region.rect, projection);
+      return {
+        id: region.id,
+        center: {
+          x: bounds.x + bounds.width / 2,
+          y: bounds.y + bounds.height / 2,
+        },
+      };
+    });
 
   for (const region of layout.zones) {
     const [firstTile, ...restTiles] = region.tiles;
@@ -1362,7 +1412,7 @@ export function buildZoneLabels(
         restTiles,
         size,
         townMap,
-        roomById,
+        regionById,
         projection,
       );
       const anchorBounds = anchor.roomBounds ?? {

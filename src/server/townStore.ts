@@ -1,5 +1,5 @@
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { open, readFile, rm } from "node:fs/promises";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { URL, fileURLToPath } from "node:url";
 import { describeNonSensitiveValue, parseJsonObject } from "../feed/parse.ts";
 import { isErrnoWithCode } from "../feed/persistence.ts";
@@ -7,32 +7,44 @@ import { claimStableHashSlot } from "../shared/hash.ts";
 import { isRecord } from "../shared/isRecord.ts";
 import {
   reconcileBuildingGroupMembers,
+  validateEditedFreeformTownSpec,
   validateEditedTownSpec,
   validateResetTownSpec,
 } from "../world/townEdits.ts";
 import {
-  DEFAULT_TOWN_SPEC,
+  DEFAULT_FREEFORM_TOWN_SPEC,
   TownSpecValidationError,
+  isFreeformTownSpecCandidate,
+  migrateTownSpecToFreeform,
+  validateFreeformTownSpecWithNotes,
   validateTownSpec,
+  type FreeformTownSpec,
   type PlacedHomeRoom,
   type PlacedRoom,
   type TownSpec,
 } from "../world/townSpec.ts";
 import { writeFileAtomic } from "./atomicWrite.ts";
 
-/** Legacy schema version 1 supported for one-time home-assignment and clock-tower migrations. */
+/** Legacy schema version 1 supported for one-time home-assignment, clock-tower, and schema 4 migrations. */
 const LEGACY_V1_TOWN_SCHEMA_VERSION = 1;
 
-/** Legacy schema version 2 supported for one-time outdoor clock-tower migration. */
+/** Legacy schema version 2 supported for one-time outdoor clock-tower and schema 4 migrations. */
 const LEGACY_V2_TOWN_SCHEMA_VERSION = 2;
 
-/** Current schema version persisted in `data/town.json`. */
-const TOWN_SCHEMA_VERSION = 3;
+/** Legacy room-based schema version 3 supported for one-time schema 4 migration. */
+const LEGACY_V3_TOWN_SCHEMA_VERSION = 3;
 
-type SupportedTownSchemaVersion =
+/** Freeform schema version 4 persisted for layer-based `FreeformTownSpec` towns. */
+const FREEFORM_TOWN_SCHEMA_VERSION = 4;
+
+const MAX_BACKUP_COLLISION_ATTEMPTS = 100;
+
+type LegacyTownSchemaVersion =
   | typeof LEGACY_V1_TOWN_SCHEMA_VERSION
   | typeof LEGACY_V2_TOWN_SCHEMA_VERSION
-  | typeof TOWN_SCHEMA_VERSION;
+  | typeof LEGACY_V3_TOWN_SCHEMA_VERSION;
+
+type SupportedTownSchemaVersion = LegacyTownSchemaVersion | typeof FREEFORM_TOWN_SCHEMA_VERSION;
 
 /** Default persistence path (`data/town.json` in the project root, gitignored). */
 export const DEFAULT_TOWN_FILE = resolve(
@@ -47,7 +59,7 @@ interface TownLoadOptions {
 /** Result returned by loading the persisted town file (and by `GET /api/town`). */
 type TownLoadResult =
   | {
-      readonly spec: TownSpec;
+      readonly spec: FreeformTownSpec;
       readonly source: "saved";
       readonly error: null;
     }
@@ -60,8 +72,8 @@ type TownLoadResult =
 interface TownStore {
   readonly filePath: string;
   readonly load: (options?: TownLoadOptions) => Promise<TownLoadResult>;
-  readonly save: (candidateSpec: unknown) => Promise<TownSpec>;
-  readonly reset: () => Promise<TownSpec>;
+  readonly save: (candidateSpec: unknown) => Promise<FreeformTownSpec>;
+  readonly reset: () => Promise<FreeformTownSpec>;
 }
 
 interface ClockTowerMigrationInfo {
@@ -69,10 +81,30 @@ interface ClockTowerMigrationInfo {
   readonly detachedGroupCount: number;
 }
 
-interface ParsedTownFile {
-  readonly schemaVersion: SupportedTownSchemaVersion;
-  readonly spec: TownSpec;
-  readonly clockTowerMigration: ClockTowerMigrationInfo | null;
+type FreeformLoadNotes = ReturnType<typeof validateFreeformTownSpecWithNotes>["notes"];
+
+type ParsedTownFile =
+  | {
+      readonly schemaVersion: LegacyTownSchemaVersion;
+      readonly spec: TownSpec;
+      readonly clockTowerMigration: ClockTowerMigrationInfo | null;
+    }
+  | {
+      readonly schemaVersion: typeof FREEFORM_TOWN_SCHEMA_VERSION;
+      readonly spec: FreeformTownSpec;
+      readonly clockTowerMigration: null;
+      readonly validationNotes: FreeformLoadNotes;
+    };
+
+function formatLoadValidationNotesSummary(notes: FreeformLoadNotes): string {
+  const countsByCode = new Map<string, number>();
+  for (const note of notes) {
+    countsByCode.set(note.code, (countsByCode.get(note.code) ?? 0) + 1);
+  }
+  const parts = Array.from(countsByCode.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([code, count]) => `${code} (${count})`);
+  return `dropped ${notes.length} invalid visual ${notes.length === 1 ? "override" : "overrides"}: ${parts.join(", ")}`;
 }
 
 function getErrnoCode(error: unknown): string | null {
@@ -98,8 +130,66 @@ function isSupportedSchemaVersion(value: unknown): value is SupportedTownSchemaV
   return (
     value === LEGACY_V1_TOWN_SCHEMA_VERSION ||
     value === LEGACY_V2_TOWN_SCHEMA_VERSION ||
-    value === TOWN_SCHEMA_VERSION
+    value === LEGACY_V3_TOWN_SCHEMA_VERSION ||
+    value === FREEFORM_TOWN_SCHEMA_VERSION
   );
+}
+
+function formatBackupTimestamp(now: Date): string {
+  const year = String(now.getUTCFullYear()).padStart(4, "0");
+  const month = String(now.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(now.getUTCDate()).padStart(2, "0");
+  const hours = String(now.getUTCHours()).padStart(2, "0");
+  const minutes = String(now.getUTCMinutes()).padStart(2, "0");
+  const seconds = String(now.getUTCSeconds()).padStart(2, "0");
+  const millis = String(now.getUTCMilliseconds()).padStart(3, "0");
+  return `${year}${month}${day}T${hours}${minutes}${seconds}${millis}Z`;
+}
+
+/**
+ * Writes exact pre-overwrite bytes to a timestamped sibling backup file
+ * (e.g. `town.backup-v3-20261130T125616123Z.json` for load-time migration or
+ * `town.backup-reset-20261130T125616123Z.json` for reset) using exclusive
+ * creation (`wx`, mode `0o600`) and fsync before overwriting the town file.
+ */
+async function writeExclusiveBackup(
+  targetFilePath: string,
+  tag: string,
+  rawBytes: Uint8Array,
+): Promise<string> {
+  const dir = dirname(targetFilePath);
+  const ext = extname(targetFilePath);
+  const base = basename(targetFilePath, ext);
+  const timestamp = formatBackupTimestamp(new Date());
+
+  for (let attempt = 0; attempt < MAX_BACKUP_COLLISION_ATTEMPTS; attempt += 1) {
+    const suffix = attempt === 0 ? "" : `-${attempt}`;
+    const candidatePath = join(dir, `${base}.backup-${tag}-${timestamp}${suffix}${ext}`);
+    let handle: Awaited<ReturnType<typeof open>> | null = null;
+    let created = false;
+    try {
+      handle = await open(candidatePath, "wx", 0o600);
+      created = true;
+      await handle.writeFile(rawBytes);
+      await handle.sync();
+      await handle.close();
+      handle = null;
+      return candidatePath;
+    } catch (error) {
+      if (handle !== null) {
+        await handle.close().catch(() => undefined);
+      }
+      if (created) {
+        await rm(candidatePath, { force: true }).catch(() => undefined);
+      }
+      if (!created && isErrnoWithCode(error, "EEXIST") && attempt + 1 < MAX_BACKUP_COLLISION_ATTEMPTS) {
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  throw new Error("Unable to allocate unique town backup filename");
 }
 
 function isNonEmptyStringValue(value: unknown): value is string {
@@ -212,13 +302,22 @@ function parseTownFileText(rawText: string): ParsedTownFile {
   }
   if (!isSupportedSchemaVersion(parsed.schemaVersion)) {
     throw new TownSpecValidationError(
-      `Unsupported town file schemaVersion: expected ${LEGACY_V1_TOWN_SCHEMA_VERSION}, ${LEGACY_V2_TOWN_SCHEMA_VERSION}, or ${TOWN_SCHEMA_VERSION}, got ${describeNonSensitiveValue(parsed.schemaVersion)}`,
+      `Unsupported town file schemaVersion: expected ${LEGACY_V1_TOWN_SCHEMA_VERSION}, ${LEGACY_V2_TOWN_SCHEMA_VERSION}, ${LEGACY_V3_TOWN_SCHEMA_VERSION}, or ${FREEFORM_TOWN_SCHEMA_VERSION}, got ${describeNonSensitiveValue(parsed.schemaVersion)}`,
     );
   }
   if (!Object.hasOwn(parsed, "spec")) {
     throw new TownSpecValidationError("Invalid town file: missing spec");
   }
-  if (parsed.schemaVersion < TOWN_SCHEMA_VERSION) {
+  if (parsed.schemaVersion === FREEFORM_TOWN_SCHEMA_VERSION) {
+    const validated = validateFreeformTownSpecWithNotes(parsed.spec);
+    return {
+      schemaVersion: FREEFORM_TOWN_SCHEMA_VERSION,
+      spec: validated.spec,
+      clockTowerMigration: null,
+      validationNotes: validated.notes,
+    };
+  }
+  if (parsed.schemaVersion < LEGACY_V3_TOWN_SCHEMA_VERSION) {
     const migrated = parseAndMigrateLegacyClockTowers(parsed.spec);
     return {
       schemaVersion: parsed.schemaVersion,
@@ -253,15 +352,21 @@ function resolveLoadMigrationPlan(
   parsed: ParsedTownFile,
   migrateWithBotIds: readonly string[] | undefined,
 ): LoadMigrationPlan {
+  if (parsed.schemaVersion === FREEFORM_TOWN_SCHEMA_VERSION) {
+    return {
+      migrateHomes: false,
+      clockTower: null,
+      shouldPersist: false,
+    };
+  }
   const hasRosterIds = migrateWithBotIds !== undefined && migrateWithBotIds.length > 0;
   const needsV1Homes = hasUnmigratedV1Homes(parsed);
   const migrateHomes = needsV1Homes && hasRosterIds;
   const deferForV1Homes = needsV1Homes && !hasRosterIds;
-  const clockTower = parsed.clockTowerMigration;
   return {
     migrateHomes,
-    clockTower,
-    shouldPersist: migrateHomes || (clockTower !== null && !deferForV1Homes),
+    clockTower: parsed.clockTowerMigration,
+    shouldPersist: !deferForV1Homes,
   };
 }
 
@@ -316,29 +421,43 @@ function snapshotStickyHomeAssignments(spec: TownSpec, botIds: readonly string[]
   });
 }
 
-async function writeTownFileAtomic(filePath: string, spec: TownSpec): Promise<void> {
-  const payload = `${JSON.stringify({ schemaVersion: TOWN_SCHEMA_VERSION, spec }, null, 2)}\n`;
+async function writeTownFileAtomic(filePath: string, spec: FreeformTownSpec): Promise<void> {
+  const payload = `${JSON.stringify({ schemaVersion: FREEFORM_TOWN_SCHEMA_VERSION, spec }, null, 2)}\n`;
   await writeFileAtomic(filePath, payload);
+}
+
+function expandParsedTownInMemory(parsed: ParsedTownFile): FreeformTownSpec {
+  if (parsed.schemaVersion === FREEFORM_TOWN_SCHEMA_VERSION) {
+    return parsed.spec;
+  }
+  return migrateTownSpecToFreeform(parsed.spec);
 }
 
 /**
  * Creates a file-backed town layout store persisted as
- * `{ "schemaVersion": 3, "spec": TownSpec }`, written atomically via
+ * `{ "schemaVersion": 4, "spec": FreeformTownSpec }`, written atomically via
  * temp file + rename in the same directory.
  *
- * Legacy v1 files with homes and no `assignedBotId` fields are migrated once on
- * load when roster bot ids are supplied by snapshotting sticky-hash assignments.
- * Legacy v1/v2 files containing indoor `clock-tower` rooms are migrated once on
- * load into outdoor 5x5 plazas (dropped from indoor building groups), persisted
- * at schemaVersion 3, and logged once to stderr.
- * A missing file quietly falls back to default; an unreadable, malformed, or
- * invalid file logs one loud stderr line, leaves the file untouched, and falls
- * back safely with an `error` message.
+ * Valid legacy schema 1–3 files are expanded to schema 4 on load (running v1
+ * sticky-hash home assignment snapshotting when roster bot ids are supplied and
+ * v1/v2 indoor clock-tower conversion first, then copying each home's
+ * `assignedBotId` onto that home's `bed`). Any automatic on-disk rewrite on
+ * load first writes an exclusive timestamped backup of the exact original bytes
+ * next to the town file (e.g. `town.backup-v3-<timestamp>.json`), then
+ * atomically writes the schema 4 file. Explicit `reset` calls also write an
+ * exclusive timestamped backup of the existing file bytes (e.g.
+ * `town.backup-reset-<timestamp>.json`) before overwriting when a file exists
+ * (and write no backup when no file exists). Ordinary `save` calls write schema
+ * 4 directly without a backup. A missing file quietly falls back to default; an
+ * unreadable, malformed, or invalid file logs one loud stderr line, leaves the
+ * file untouched without writing a backup, and falls back safely with an
+ * `error` message.
  */
 export function createTownStore(filePath: string = DEFAULT_TOWN_FILE): TownStore {
   const resolvedPath = resolve(filePath);
   let writeQueue: Promise<void> = Promise.resolve();
   let lastLoggedError: string | null = null;
+  let lastLoggedLoadWarning: string | null = null;
   let lastLoggedMigrationWarning: string | null = null;
   let loggedClockTowerMigration = false;
 
@@ -353,6 +472,15 @@ export function createTownStore(filePath: string = DEFAULT_TOWN_FILE): TownStore
     );
   };
 
+  const logLoadWarningOnce = (reason: string): void => {
+    if (lastLoggedLoadWarning === reason) {
+      return;
+    }
+    lastLoggedLoadWarning = reason;
+    const singleLine = reason.replace(/[\r\n]+/g, " ").trim();
+    process.stderr.write(`Bot World town load warning (${resolvedPath}): ${singleLine}\n`);
+  };
+
   const logMigrationWarningOnce = (reason: string): void => {
     if (lastLoggedMigrationWarning === reason) {
       return;
@@ -363,7 +491,7 @@ export function createTownStore(filePath: string = DEFAULT_TOWN_FILE): TownStore
   };
 
   const logClockTowerMigrationOnce = (
-    fromVersion: SupportedTownSchemaVersion,
+    fromVersion: LegacyTownSchemaVersion,
     info: ClockTowerMigrationInfo,
   ): void => {
     if (loggedClockTowerMigration) {
@@ -375,7 +503,7 @@ export function createTownStore(filePath: string = DEFAULT_TOWN_FILE): TownStore
         ? ` (dropped from ${info.detachedGroupCount} indoor building ${info.detachedGroupCount === 1 ? "group" : "groups"})`
         : "";
     process.stderr.write(
-      `Bot World town migration (${resolvedPath}): converted ${info.count} clock-tower ${info.count === 1 ? "room" : "rooms"} to outdoor plaza${groupDetail}, schemaVersion ${fromVersion} -> ${TOWN_SCHEMA_VERSION}\n`,
+      `Bot World town migration (${resolvedPath}): converted ${info.count} clock-tower ${info.count === 1 ? "room" : "rooms"} to outdoor plaza${groupDetail}, schemaVersion ${fromVersion} -> ${FREEFORM_TOWN_SCHEMA_VERSION}\n`,
     );
   };
 
@@ -389,19 +517,24 @@ export function createTownStore(filePath: string = DEFAULT_TOWN_FILE): TownStore
   };
 
   const readParsedFromDisk = async (): Promise<
-    | { readonly kind: "ok"; readonly parsed: ParsedTownFile }
+    | { readonly kind: "ok"; readonly parsed: ParsedTownFile; readonly rawBytes: Uint8Array }
     | { readonly kind: "missing" }
     | { readonly kind: "error"; readonly reason: string }
   > => {
+    let rawBytes: Uint8Array;
     let rawText: string;
     try {
-      rawText = await readFile(resolvedPath, "utf8");
+      const buffer = await readFile(resolvedPath);
+      rawBytes = buffer;
+      rawText = buffer.toString("utf8");
     } catch (error) {
       if (isErrnoWithCode(error, "ENOENT")) {
         lastLoggedError = null;
+        lastLoggedLoadWarning = null;
         return { kind: "missing" };
       }
       const reason = formatReadError(error);
+      lastLoggedLoadWarning = null;
       logFallbackOnce(reason);
       return { kind: "error", reason };
     }
@@ -409,12 +542,13 @@ export function createTownStore(filePath: string = DEFAULT_TOWN_FILE): TownStore
     try {
       const parsed = parseTownFileText(rawText);
       lastLoggedError = null;
-      return { kind: "ok", parsed };
+      return { kind: "ok", parsed, rawBytes };
     } catch (error) {
       const reason =
         error instanceof Error && error.message.length > 0
           ? error.message
           : "Invalid town file";
+      lastLoggedLoadWarning = null;
       logFallbackOnce(reason);
       return { kind: "error", reason };
     }
@@ -442,14 +576,27 @@ export function createTownStore(filePath: string = DEFAULT_TOWN_FILE): TownStore
           return { spec: null, source: "default", error: freshRead.reason };
         }
         const freshPlan = resolveLoadMigrationPlan(freshRead.parsed, migrateWithBotIds);
-        if (!freshPlan.shouldPersist) {
-          return { spec: freshRead.parsed.spec, source: "saved", error: null };
+        if (
+          !freshPlan.shouldPersist ||
+          freshRead.parsed.schemaVersion === FREEFORM_TOWN_SCHEMA_VERSION
+        ) {
+          return {
+            spec: expandParsedTownInMemory(freshRead.parsed),
+            source: "saved",
+            error: null,
+          };
         }
-        const migrated =
+        const roomSpec =
           freshPlan.migrateHomes && migrateWithBotIds !== undefined
             ? snapshotStickyHomeAssignments(freshRead.parsed.spec, migrateWithBotIds)
             : freshRead.parsed.spec;
+        const migrated = migrateTownSpecToFreeform(roomSpec);
         try {
+          await writeExclusiveBackup(
+            resolvedPath,
+            `v${freshRead.parsed.schemaVersion}`,
+            freshRead.rawBytes,
+          );
           await writeTownFileAtomic(resolvedPath, migrated);
           lastLoggedMigrationWarning = null;
           if (freshPlan.clockTower !== null) {
@@ -462,25 +609,61 @@ export function createTownStore(filePath: string = DEFAULT_TOWN_FILE): TownStore
       });
     }
 
-    return { spec: readResult.parsed.spec, source: "saved", error: null };
+    if (readResult.parsed.schemaVersion === FREEFORM_TOWN_SCHEMA_VERSION) {
+      if (readResult.parsed.validationNotes.length > 0) {
+        logLoadWarningOnce(formatLoadValidationNotesSummary(readResult.parsed.validationNotes));
+      } else {
+        lastLoggedLoadWarning = null;
+      }
+    }
+
+    return {
+      spec: expandParsedTownInMemory(readResult.parsed),
+      source: "saved",
+      error: null,
+    };
   };
 
-  const save = (candidateSpec: unknown): Promise<TownSpec> => {
+  const save = (candidateSpec: unknown): Promise<FreeformTownSpec> => {
     return enqueueWrite(async () => {
-      const current = await load();
-      const previous = current.spec !== null ? current.spec : DEFAULT_TOWN_SPEC();
+      const current = await readParsedFromDisk();
+      if (isFreeformTownSpecCandidate(candidateSpec)) {
+        const validated = validateEditedFreeformTownSpec(
+          candidateSpec,
+          current.kind === "ok" ? { previous: current.parsed.spec } : undefined,
+        );
+        await writeTownFileAtomic(resolvedPath, validated);
+        lastLoggedError = null;
+        lastLoggedLoadWarning = null;
+        return validated;
+      }
+      const previous = current.kind === "ok" ? current.parsed.spec : DEFAULT_FREEFORM_TOWN_SPEC();
       const validated = validateEditedTownSpec(candidateSpec, { previous });
-      await writeTownFileAtomic(resolvedPath, validated);
+      const migrated = migrateTownSpecToFreeform(validated);
+      await writeTownFileAtomic(resolvedPath, migrated);
       lastLoggedError = null;
-      return validated;
+      lastLoggedLoadWarning = null;
+      return migrated;
     });
   };
 
-  const reset = (): Promise<TownSpec> => {
+  const reset = (): Promise<FreeformTownSpec> => {
     return enqueueWrite(async () => {
       const validated = validateResetTownSpec();
+      let existingBytes: Uint8Array | null = null;
+      try {
+        existingBytes = await readFile(resolvedPath);
+      } catch (error) {
+        if (!isErrnoWithCode(error, "ENOENT")) {
+          throw error;
+        }
+      }
+      if (existingBytes !== null) {
+        await writeExclusiveBackup(resolvedPath, "reset", existingBytes);
+      }
       await writeTownFileAtomic(resolvedPath, validated);
       lastLoggedError = null;
+      lastLoggedLoadWarning = null;
       return validated;
     });
   };

@@ -71,10 +71,11 @@ interface StateCase {
 }
 
 describe("DEFAULT_STATE_THRESHOLDS", () => {
-  it("uses expected default values (24h off, 15m working, 10m collab, 2m post-office, 3m packages, 10m review, 5m library, 3m clock-tower, 60m/3m gym, 12 msgs/3m/24h cafe)", () => {
+  it("uses expected default values (24h off, 15m working, 5m send-message hold, 10m collab, 2m post-office, 3m packages, 10m review, 5m library, 3m clock-tower, 60m/3m gym, 12 msgs/3m/24h cafe)", () => {
     expect(DEFAULT_STATE_THRESHOLDS).toEqual({
       offAfterMs: 24 * HOUR,
       workingWindowMs: 15 * MIN,
+      sendMessageHoldMs: 5 * MIN,
       collaboratingWindowMs: 10 * MIN,
       postOfficeWindowMs: 2 * MIN,
       packageWindowMs: 3 * MIN,
@@ -2447,5 +2448,790 @@ describe("computePackages", () => {
     expect(tied).toHaveLength(3);
     const sortedIds = [...tied.map((p) => p.id)].sort((a, b) => a.localeCompare(b));
     expect(tied.map((p) => p.id)).toEqual(sortedIds);
+  });
+});
+
+describe("computeStates with live registry jobs", () => {
+  it("makes an idle bot working with since equal to the oldest live job startedAt", () => {
+    const bot = makeBot({ id: "bot-idle", name: "IdleBot", lastActivityAt: NOW - 2 * HOUR });
+    const jobStartedAt = NOW - 12 * MIN;
+
+    const states = computeStates(
+      [bot],
+      {
+        "bot-idle": [
+          makeEntry({ role: "user", timestampMs: NOW - 3 * HOUR }),
+          makeEntry({ role: "assistant", timestampMs: NOW - 2 * HOUR }),
+        ],
+      },
+      NOW,
+      DEFAULT_STATE_THRESHOLDS,
+      EMPTY_POLICY,
+      new Map([["bot-idle", jobStartedAt]]),
+    );
+
+    expect(states).toEqual([
+      {
+        id: "bot-idle",
+        name: "IdleBot",
+        state: "working",
+        since: jobStartedAt,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+    ]);
+  });
+
+  it("lets a live job beat the 24h off rule and null lastActivityAt", () => {
+    const staleBot = makeBot({
+      id: "bot-stale",
+      name: "StaleBot",
+      lastActivityAt: NOW - 48 * HOUR,
+    });
+    const brandNewBot = makeBot({
+      id: "bot-brand-new",
+      name: "BrandNew",
+      lastActivityAt: null,
+    });
+    const staleJobStart = NOW - 20 * MIN;
+    const newJobStart = NOW - 5 * MIN;
+
+    const states = computeStates(
+      [staleBot, brandNewBot],
+      {},
+      NOW,
+      DEFAULT_STATE_THRESHOLDS,
+      EMPTY_POLICY,
+      new Map([
+        ["bot-stale", staleJobStart],
+        ["bot-brand-new", newJobStart],
+      ]),
+    );
+
+    expect(states).toEqual([
+      {
+        id: "bot-stale",
+        name: "StaleBot",
+        state: "working",
+        since: staleJobStart,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+      {
+        id: "bot-brand-new",
+        name: "BrandNew",
+        state: "working",
+        since: newJobStart,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+    ]);
+  });
+
+  it("lets a live job beat the transcript working window (both expired and active inbound turns)", () => {
+    const expiredInboundBot = makeBot({
+      id: "bot-expired-in",
+      name: "ExpiredIn",
+      lastActivityAt: NOW - 30 * MIN,
+    });
+    const activeInboundBot = makeBot({
+      id: "bot-active-in",
+      name: "ActiveIn",
+      lastActivityAt: NOW - 2 * MIN,
+    });
+    const expiredJobStart = NOW - 40 * MIN;
+    const activeJobStart = NOW - 25 * MIN;
+
+    const states = computeStates(
+      [expiredInboundBot, activeInboundBot],
+      {
+        "bot-expired-in": [makeEntry({ role: "user", timestampMs: NOW - 30 * MIN })],
+        "bot-active-in": [makeEntry({ role: "user", timestampMs: NOW - 2 * MIN })],
+      },
+      NOW,
+      DEFAULT_STATE_THRESHOLDS,
+      EMPTY_POLICY,
+      new Map([
+        ["bot-expired-in", expiredJobStart],
+        ["bot-active-in", activeJobStart],
+      ]),
+    );
+
+    expect(states).toEqual([
+      {
+        id: "bot-expired-in",
+        name: "ExpiredIn",
+        state: "working",
+        since: expiredJobStart,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+      {
+        id: "bot-active-in",
+        name: "ActiveIn",
+        state: "working",
+        since: activeJobStart,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+    ]);
+  });
+
+  it("keeps waiting-on-user (awaitingUserResponse and unanswered widget) ahead of a live job", () => {
+    const awaitingFlagBot = makeBot({
+      id: "bot-awaiting-flag",
+      name: "AwaitingFlag",
+      lastActivityAt: NOW - 10 * MIN,
+      awaitingUserResponse: true,
+    });
+    const staleAwaitingBot = makeBot({
+      id: "bot-stale-awaiting",
+      name: "StaleAwaiting",
+      lastActivityAt: NOW - 30 * HOUR,
+      awaitingUserResponse: true,
+    });
+    const widgetBot = makeBot({
+      id: "bot-widget",
+      name: "WidgetBot",
+      lastActivityAt: NOW - 8 * MIN,
+    });
+    const widgetTs = NOW - 8 * MIN;
+
+    const states = computeStates(
+      [awaitingFlagBot, staleAwaitingBot, widgetBot],
+      {
+        "bot-widget": [
+          makeEntry({
+            kind: "send-message",
+            role: "assistant",
+            timestampMs: widgetTs,
+            widgetAnswered: false,
+          }),
+        ],
+      },
+      NOW,
+      DEFAULT_STATE_THRESHOLDS,
+      EMPTY_POLICY,
+      new Map([
+        ["bot-awaiting-flag", NOW - 3 * MIN],
+        ["bot-stale-awaiting", NOW - 4 * MIN],
+        ["bot-widget", NOW - 5 * MIN],
+      ]),
+    );
+
+    expect(states).toEqual([
+      {
+        id: "bot-awaiting-flag",
+        name: "AwaitingFlag",
+        state: "waiting",
+        since: NOW - 10 * MIN,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+      {
+        id: "bot-stale-awaiting",
+        name: "StaleAwaiting",
+        state: "waiting",
+        since: NOW - 30 * HOUR,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+      {
+        id: "bot-widget",
+        name: "WidgetBot",
+        state: "waiting",
+        since: widgetTs,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+    ]);
+  });
+
+  it("keeps collaborating ahead of a live job", () => {
+    const botA = makeBot({ id: "bot-a", name: "Alpha", lastActivityAt: NOW - 3 * MIN });
+    const botB = makeBot({ id: "bot-b", name: "Beta", lastActivityAt: NOW - 3 * MIN });
+    const collabTs = NOW - 3 * MIN;
+
+    const states = computeStates(
+      [botA, botB],
+      {
+        "bot-a": [
+          makeEntry({
+            role: "assistant",
+            timestampMs: collabTs,
+            toAgent: { id: "bot-b", name: "Beta" },
+          }),
+        ],
+      },
+      NOW,
+      DEFAULT_STATE_THRESHOLDS,
+      EMPTY_POLICY,
+      new Map([
+        ["bot-a", NOW - 20 * MIN],
+        ["bot-b", NOW - 25 * MIN],
+      ]),
+    );
+
+    expect(states).toEqual([
+      {
+        id: "bot-a",
+        name: "Alpha",
+        state: "collaborating",
+        since: collabTs,
+        peers: [{ kind: "bot", id: "bot-b", name: "Beta" }],
+        activity: null,
+        activitySince: null,
+      },
+      {
+        id: "bot-b",
+        name: "Beta",
+        state: "collaborating",
+        since: collabTs,
+        peers: [{ kind: "bot", id: "bot-a", name: "Alpha" }],
+        activity: null,
+        activitySince: null,
+      },
+    ]);
+  });
+
+  it("keeps roster-only bots strictly idle or off even if present in the live-job map", () => {
+    const privateIdle = makeBot({
+      id: SYNTH_PRIVATE_ID,
+      name: "NotebookIdle",
+      lastActivityAt: NOW - 5 * MIN,
+      awaitingUserResponse: true,
+    });
+    const privateOff = makeBot({
+      id: "bot-private-off",
+      name: "NotebookOff",
+      lastActivityAt: NOW - 48 * HOUR,
+    });
+    const policy: StatePolicy = {
+      privacy: { rosterOnly: new Set([SYNTH_PRIVATE_ID, "bot-private-off"]) },
+    };
+
+    const states = computeStates(
+      [privateIdle, privateOff],
+      {},
+      NOW,
+      DEFAULT_STATE_THRESHOLDS,
+      policy,
+      new Map([
+        [SYNTH_PRIVATE_ID, NOW - 1 * MIN],
+        ["bot-private-off", NOW - 2 * MIN],
+      ]),
+    );
+
+    expect(states).toEqual([
+      {
+        id: SYNTH_PRIVATE_ID,
+        name: "NotebookIdle",
+        state: "idle",
+        since: NOW - 5 * MIN,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+      {
+        id: "bot-private-off",
+        name: "NotebookOff",
+        state: "off",
+        since: NOW - 48 * HOUR,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+    ]);
+  });
+
+  it("applies gym breaks and existing working visits using the live job startedAt", () => {
+    const bot = makeBot({ id: "bot-gym", name: "LongRunner", lastActivityAt: NOW - 3 * HOUR });
+    const jobStartedAt = NOW - 61 * MIN;
+
+    const states = computeStates(
+      [bot],
+      {},
+      NOW,
+      DEFAULT_STATE_THRESHOLDS,
+      EMPTY_POLICY,
+      new Map([["bot-gym", jobStartedAt]]),
+    );
+
+    expect(states).toEqual([
+      {
+        id: "bot-gym",
+        name: "LongRunner",
+        state: "working",
+        since: jobStartedAt,
+        peers: [],
+        activity: "gym",
+        activitySince: jobStartedAt + 60 * MIN,
+      },
+    ]);
+  });
+});
+
+describe("computeStates own-turn working through send-message activity", () => {
+  it("stays working when a user message is followed ~5s later by kind: send-message with role null", () => {
+    const inboundTs = NOW - 10_000;
+    const sendMsgTs = NOW - 5_000;
+    const bot = makeBot({ id: "bot-turn", name: "TurnBot", lastActivityAt: sendMsgTs });
+
+    const states = computeStates(
+      [bot],
+      {
+        "bot-turn": [
+          makeEntry({ kind: "message", role: "user", timestampMs: inboundTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: sendMsgTs }),
+        ],
+      },
+      NOW,
+      DEFAULT_STATE_THRESHOLDS,
+      EMPTY_POLICY,
+    );
+
+    expect(states).toEqual([
+      {
+        id: "bot-turn",
+        name: "TurnBot",
+        state: "working",
+        since: inboundTs,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+    ]);
+
+    // A quiet turn within the 15m inbound window still stays working even after the 5m hold passes.
+    const quietInboundTs = NOW - 8 * MIN;
+    const quietSendMsgTs = quietInboundTs + 5_000;
+    const quietBot = makeBot({ id: "bot-quiet", name: "QuietBot", lastActivityAt: quietSendMsgTs });
+    const quietStates = computeStates(
+      [quietBot],
+      {
+        "bot-quiet": [
+          makeEntry({ kind: "message", role: "user", timestampMs: quietInboundTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: quietSendMsgTs }),
+        ],
+      },
+      NOW,
+      DEFAULT_STATE_THRESHOLDS,
+      EMPTY_POLICY,
+    );
+
+    expect(quietStates[0]?.state).toBe("working");
+    expect(quietStates[0]?.since).toBe(quietInboundTs);
+  });
+
+  it("keeps working across more than 15m while send-message entries refresh the 5m hold", () => {
+    const inboundTs = NOW - 20 * MIN;
+    const latestSendTs = NOW - 4 * MIN;
+    const bot = makeBot({ id: "bot-long", name: "LongTurn", lastActivityAt: latestSendTs });
+
+    // Unsorted entry order still tracks the newest send-message and original inbound start.
+    const states = computeStates(
+      [bot],
+      {
+        "bot-long": [
+          makeEntry({ kind: "send-message", role: null, timestampMs: NOW - 9 * MIN }),
+          makeEntry({ kind: "message", role: "user", timestampMs: inboundTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: latestSendTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: NOW - 14 * MIN }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: inboundTs + 5_000 }),
+        ],
+      },
+      NOW,
+      DEFAULT_STATE_THRESHOLDS,
+      EMPTY_POLICY,
+    );
+
+    expect(states).toEqual([
+      {
+        id: "bot-long",
+        name: "LongTurn",
+        state: "working",
+        since: inboundTs,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+    ]);
+
+    // Exact 5m boundary still holds working.
+    const boundaryStates = computeStates(
+      [makeBot({ id: "bot-boundary", name: "Boundary", lastActivityAt: NOW - 5 * MIN })],
+      {
+        "bot-boundary": [
+          makeEntry({ kind: "message", role: "user", timestampMs: inboundTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: NOW - 5 * MIN }),
+        ],
+      },
+      NOW,
+      DEFAULT_STATE_THRESHOLDS,
+      EMPTY_POLICY,
+    );
+    expect(boundaryStates[0]?.state).toBe("working");
+    expect(boundaryStates[0]?.since).toBe(inboundTs);
+
+    // Custom sendMessageHoldMs override is respected (shorter hold expires, 0 disables hold).
+    const shorterHoldStates = computeStates(
+      [bot],
+      {
+        "bot-long": [
+          makeEntry({ kind: "message", role: "user", timestampMs: inboundTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: NOW - 3 * MIN }),
+        ],
+      },
+      NOW,
+      { ...DEFAULT_STATE_THRESHOLDS, sendMessageHoldMs: 2 * MIN },
+      EMPTY_POLICY,
+    );
+    expect(shorterHoldStates[0]?.state).toBe("idle");
+
+    const disabledHoldStates = computeStates(
+      [bot],
+      {
+        "bot-long": [
+          makeEntry({ kind: "message", role: "user", timestampMs: inboundTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: NOW }),
+        ],
+      },
+      NOW,
+      { ...DEFAULT_STATE_THRESHOLDS, sendMessageHoldMs: 0 },
+      EMPTY_POLICY,
+    );
+    expect(disabledHoldStates[0]?.state).toBe("idle");
+  });
+
+  it("goes idle after 5m with no further send-message and when an unanswered inbound exceeds 15m with no active hold", () => {
+    const expiredHoldTs = NOW - 5 * MIN - 1;
+    const longInboundTs = NOW - 20 * MIN;
+    const staleInboundTs = NOW - 15 * MIN - 1;
+    const staleWithOldSendTs = NOW - 16 * MIN;
+    const oldSendTs = NOW - 15 * MIN;
+
+    const expiredHoldBot = makeBot({
+      id: "bot-hold-expired",
+      name: "HoldExpired",
+      lastActivityAt: expiredHoldTs,
+    });
+    const staleInboundBot = makeBot({
+      id: "bot-inbound-expired",
+      name: "InboundExpired",
+      lastActivityAt: staleInboundTs,
+    });
+    const staleWithOldSendBot = makeBot({
+      id: "bot-old-send",
+      name: "OldSend",
+      lastActivityAt: oldSendTs,
+    });
+    const bareSendBot = makeBot({
+      id: "bot-bare-send",
+      name: "BareSend",
+      lastActivityAt: NOW - 1 * MIN,
+    });
+
+    const states = computeStates(
+      [expiredHoldBot, staleInboundBot, staleWithOldSendBot, bareSendBot],
+      {
+        "bot-hold-expired": [
+          makeEntry({ kind: "message", role: "user", timestampMs: longInboundTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: NOW - 14 * MIN }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: NOW - 9 * MIN }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: expiredHoldTs }),
+        ],
+        "bot-inbound-expired": [
+          makeEntry({ kind: "message", role: "user", timestampMs: staleInboundTs }),
+        ],
+        "bot-old-send": [
+          makeEntry({ kind: "message", role: "user", timestampMs: staleWithOldSendTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: oldSendTs }),
+        ],
+        "bot-bare-send": [
+          makeEntry({ kind: "send-message", role: null, timestampMs: NOW - 1 * MIN }),
+        ],
+      },
+      NOW,
+      DEFAULT_STATE_THRESHOLDS,
+      EMPTY_POLICY,
+    );
+
+    expect(states).toEqual([
+      {
+        id: "bot-hold-expired",
+        name: "HoldExpired",
+        state: "idle",
+        since: expiredHoldTs,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+      {
+        id: "bot-inbound-expired",
+        name: "InboundExpired",
+        state: "idle",
+        since: staleInboundTs,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+      {
+        id: "bot-old-send",
+        name: "OldSend",
+        state: "idle",
+        since: oldSendTs,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+      {
+        id: "bot-bare-send",
+        name: "BareSend",
+        state: "idle",
+        since: NOW - 1 * MIN,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+    ]);
+
+    // A send-message recorded before the unanswered inbound does not start a hold for that inbound.
+    const priorSendBot = makeBot({
+      id: "bot-prior-send",
+      name: "PriorSend",
+      lastActivityAt: NOW - 2 * MIN,
+    });
+    const priorSendStates = computeStates(
+      [priorSendBot],
+      {
+        "bot-prior-send": [
+          makeEntry({ kind: "send-message", role: null, timestampMs: NOW - 3 * MIN }),
+          makeEntry({ kind: "message", role: "user", timestampMs: NOW - 2 * MIN }),
+        ],
+      },
+      NOW,
+      { ...DEFAULT_STATE_THRESHOLDS, workingWindowMs: 1 * MIN },
+      EMPTY_POLICY,
+    );
+    expect(priorSendStates[0]?.state).toBe("idle");
+  });
+
+  it("ends working immediately on a later assistant message and does not restart on later send-message rows until a new inbound", () => {
+    const firstInboundTs = NOW - 4 * MIN;
+    const replyTs = NOW - 2 * MIN;
+    const trailingSendTs = NOW - 30_000;
+    const nextInboundTs = NOW - 10_000;
+    const nextSendTs = NOW - 5_000;
+
+    const repliedBot = makeBot({ id: "bot-replied", name: "Replied", lastActivityAt: replyTs });
+    const trailingSendBot = makeBot({
+      id: "bot-trailing",
+      name: "TrailingSend",
+      lastActivityAt: trailingSendTs,
+    });
+    const restartedBot = makeBot({
+      id: "bot-restarted",
+      name: "Restarted",
+      lastActivityAt: nextSendTs,
+    });
+    const sameTsReplyBot = makeBot({
+      id: "bot-same-ts",
+      name: "SameTsReply",
+      lastActivityAt: trailingSendTs,
+    });
+
+    const states = computeStates(
+      [repliedBot, trailingSendBot, restartedBot, sameTsReplyBot],
+      {
+        "bot-replied": [
+          makeEntry({ kind: "message", role: "user", timestampMs: firstInboundTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: firstInboundTs + 5_000 }),
+          makeEntry({ kind: "message", role: "assistant", timestampMs: replyTs }),
+        ],
+        "bot-trailing": [
+          makeEntry({ kind: "message", role: "user", timestampMs: firstInboundTs }),
+          makeEntry({ kind: "message", role: "assistant", timestampMs: replyTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: trailingSendTs }),
+        ],
+        "bot-restarted": [
+          makeEntry({ kind: "message", role: "user", timestampMs: firstInboundTs }),
+          makeEntry({ kind: "message", role: "assistant", timestampMs: replyTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: trailingSendTs }),
+          makeEntry({ kind: "message", role: "user", timestampMs: nextInboundTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: nextSendTs }),
+        ],
+        "bot-same-ts": [
+          makeEntry({ kind: "message", role: "assistant", timestampMs: firstInboundTs }),
+          makeEntry({ kind: "message", role: "user", timestampMs: firstInboundTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: trailingSendTs }),
+        ],
+      },
+      NOW,
+      DEFAULT_STATE_THRESHOLDS,
+      EMPTY_POLICY,
+    );
+
+    expect(states).toEqual([
+      {
+        id: "bot-replied",
+        name: "Replied",
+        state: "idle",
+        since: replyTs,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+      {
+        id: "bot-trailing",
+        name: "TrailingSend",
+        state: "idle",
+        since: trailingSendTs,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+      {
+        id: "bot-restarted",
+        name: "Restarted",
+        state: "working",
+        since: nextInboundTs,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+      {
+        id: "bot-same-ts",
+        name: "SameTsReply",
+        state: "idle",
+        since: trailingSendTs,
+        peers: [],
+        activity: null,
+        activitySince: null,
+      },
+    ]);
+  });
+
+  it("keeps waiting, collaborating, widgets, live jobs, and roster-only rules unchanged alongside send-message activity", () => {
+    const inboundTs = NOW - 2 * MIN;
+    const sendTs = NOW - 1 * MIN;
+    const widgetTs = NOW - 90_000;
+    const collabTs = NOW - 3 * MIN;
+    const jobStartedAt = NOW - 25 * MIN;
+
+    const awaitingBot = makeBot({
+      id: "bot-awaiting",
+      name: "Awaiting",
+      lastActivityAt: sendTs,
+      awaitingUserResponse: true,
+    });
+    const widgetBot = makeBot({
+      id: "bot-widget",
+      name: "Widget",
+      lastActivityAt: sendTs,
+    });
+    const collabA = makeBot({ id: "bot-collab-a", name: "CollabA", lastActivityAt: sendTs });
+    const collabB = makeBot({ id: "bot-collab-b", name: "CollabB", lastActivityAt: collabTs });
+    const jobBot = makeBot({ id: "bot-job", name: "JobBot", lastActivityAt: sendTs });
+    const privateBot = makeBot({
+      id: SYNTH_PRIVATE_ID,
+      name: "PrivateBot",
+      lastActivityAt: sendTs,
+    });
+
+    const states = computeStates(
+      [awaitingBot, widgetBot, collabA, collabB, jobBot, privateBot],
+      {
+        "bot-awaiting": [
+          makeEntry({ kind: "message", role: "user", timestampMs: inboundTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: sendTs }),
+        ],
+        "bot-widget": [
+          makeEntry({ kind: "message", role: "user", timestampMs: inboundTs }),
+          makeEntry({
+            kind: "send-message",
+            role: null,
+            timestampMs: widgetTs,
+            widgetAnswered: false,
+          }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: sendTs }),
+        ],
+        "bot-collab-a": [
+          makeEntry({
+            kind: "message",
+            role: "assistant",
+            timestampMs: collabTs,
+            toAgent: { id: "bot-collab-b", name: "CollabB" },
+          }),
+          makeEntry({ kind: "message", role: "user", timestampMs: inboundTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: sendTs }),
+        ],
+        "bot-job": [
+          makeEntry({ kind: "message", role: "user", timestampMs: inboundTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: sendTs }),
+        ],
+        [SYNTH_PRIVATE_ID]: [
+          makeEntry({ kind: "message", role: "user", timestampMs: inboundTs }),
+          makeEntry({ kind: "send-message", role: null, timestampMs: sendTs }),
+        ],
+      },
+      NOW,
+      DEFAULT_STATE_THRESHOLDS,
+      DEFAULT_TEST_POLICY,
+      new Map([["bot-job", jobStartedAt]]),
+    );
+
+    expect(states.find((s) => s.id === "bot-awaiting")).toEqual({
+      id: "bot-awaiting",
+      name: "Awaiting",
+      state: "waiting",
+      since: sendTs,
+      peers: [],
+      activity: null,
+      activitySince: null,
+    });
+    expect(states.find((s) => s.id === "bot-widget")).toEqual({
+      id: "bot-widget",
+      name: "Widget",
+      state: "waiting",
+      since: widgetTs,
+      peers: [],
+      activity: null,
+      activitySince: null,
+    });
+    expect(states.find((s) => s.id === "bot-collab-a")).toEqual({
+      id: "bot-collab-a",
+      name: "CollabA",
+      state: "collaborating",
+      since: collabTs,
+      peers: [{ kind: "bot", id: "bot-collab-b", name: "CollabB" }],
+      activity: null,
+      activitySince: null,
+    });
+    expect(states.find((s) => s.id === "bot-job")).toEqual({
+      id: "bot-job",
+      name: "JobBot",
+      state: "working",
+      since: jobStartedAt,
+      peers: [],
+      activity: null,
+      activitySince: null,
+    });
+    expect(states.find((s) => s.id === SYNTH_PRIVATE_ID)).toEqual({
+      id: SYNTH_PRIVATE_ID,
+      name: "PrivateBot",
+      state: "idle",
+      since: sendTs,
+      peers: [],
+      activity: null,
+      activitySince: null,
+    });
   });
 });

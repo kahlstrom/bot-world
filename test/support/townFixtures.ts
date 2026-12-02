@@ -1,9 +1,14 @@
+import { expect } from "vitest";
 import { tileKey, type TileCoord } from "../../src/world/grid.ts";
 import { createWorldLayoutFromTownMap } from "../../src/world/placement.ts";
 import type { TownMap } from "../../src/world/rooms.ts";
+import { getWalkableNeighbors } from "../../src/world/route.ts";
 import {
+  compileFreeformTownSpec,
   compileTownSpec,
   createHomePlot,
+  isFreeformTownSpec,
+  type FreeformTownSpec,
   type PlacedHomeRoom,
   type PlacedRoom,
   type TownSpec,
@@ -205,3 +210,115 @@ export function buildFullCatalogWorldLayout(homeCount = 8): ReturnType<typeof cr
 export const FULL_CATALOG_TOWN_MAP: TownMap = buildFullCatalogTownMap(8);
 export const FULL_CATALOG_WORLD_LAYOUT: ReturnType<typeof createWorldLayoutFromTownMap> =
   createWorldLayoutFromTownMap(FULL_CATALOG_TOWN_MAP);
+
+function sortedWalkableNeighborKeys(map: TownMap, tile: TileCoord): string[] {
+  return getWalkableNeighbors(map, tile)
+    .map(tileKey)
+    .sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Asserts that a migrated Schema 4 `FreeformTownSpec` compiles to the exact same
+ * floor grid, item footprints, walkable tiles, and blocked wall edges (via per-tile
+ * walkable neighbor sets) as the pre-migration `compileTownSpec(v3Spec)` result.
+ */
+export function assertMigratedTownMatchesPreMigration(
+  v3Spec: TownSpec,
+  migratedSpec: FreeformTownSpec,
+): { readonly preMap: TownMap; readonly postMap: TownMap } {
+  const preMap = compileTownSpec(v3Spec);
+  const postMap = compileFreeformTownSpec(migratedSpec);
+
+  expect(isFreeformTownSpec(migratedSpec)).toBe(true);
+  expect(postMap.cols).toBe(preMap.cols);
+  expect(postMap.rows).toBe(preMap.rows);
+  expect(postMap.floors).toEqual(preMap.floors);
+  expect(postMap.floorAscii).toEqual(preMap.floorAscii);
+
+  const stripAssignment = (item: (typeof postMap.furniture)[number]) => ({
+    id: item.id,
+    kind: item.kind,
+    origin: item.origin,
+    footprint: item.footprint,
+    facing: item.facing,
+  });
+  expect(postMap.furniture.map(stripAssignment)).toEqual(preMap.furniture.map(stripAssignment));
+  expect(Array.from(postMap.walkableTileKeys).sort()).toEqual(
+    Array.from(preMap.walkableTileKeys).sort(),
+  );
+
+  for (let y = 0; y < preMap.rows; y += 1) {
+    for (let x = 0; x < preMap.cols; x += 1) {
+      const tile: TileCoord = { x, y };
+      if (!preMap.walkableTileKeys.has(tileKey(tile))) {
+        continue;
+      }
+      expect(sortedWalkableNeighborKeys(postMap, tile), `neighbors at (${x},${y})`).toEqual(
+        sortedWalkableNeighborKeys(preMap, tile),
+      );
+    }
+  }
+
+  expect(postMap.regions).toEqual(preMap.regions);
+  expect(postMap.rooms).toEqual(preMap.rooms);
+
+  return { preMap, postMap };
+}
+
+/**
+ * Synthetic v3 town whose office south door at (5,7) lands directly on an adjacent park's
+ * promoted north-edge `bench-seat` at (5,8), paired with one assigned home and one open home.
+ */
+export function buildOfficeDoorOnParkBenchTownSpec(): TownSpec {
+  return {
+    cols: 24,
+    rows: 24,
+    rooms: [
+      { id: "office-north", type: "office-desks", x: 2, y: 1, label: "Office" },
+      { id: "park-south", type: "park", x: 1, y: 8, label: "Park" },
+      {
+        id: "home-alpha",
+        type: "home",
+        x: 14,
+        y: 1,
+        label: "Home 1",
+        stage: 1,
+        plot: createHomePlot(14, 1, 0, 0),
+        assignedBotId: "bot-synth-alpha",
+      },
+      {
+        id: "home-open",
+        type: "home",
+        x: 14,
+        y: 10,
+        label: "Home 2",
+        stage: 1,
+        plot: createHomePlot(14, 10, 0, 0),
+      },
+    ],
+    pathTiles: [],
+    outdoorDecor: [],
+  };
+}
+
+/** Replaces any item at `tile` with a solid 1x1 `tree` to verify door-blocker rejection. */
+export function withSolidTreeAtTile(
+  spec: FreeformTownSpec,
+  tile: TileCoord,
+  itemId: string,
+): FreeformTownSpec {
+  return {
+    ...spec,
+    items: spec.items.map((item) =>
+      item.origin.x === tile.x && item.origin.y === tile.y
+        ? {
+            id: itemId,
+            kind: "tree",
+            origin: tile,
+            footprint: ONE_BY_ONE,
+            facing: "south",
+          }
+        : item,
+    ),
+  };
+}

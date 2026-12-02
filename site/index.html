@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bot World — a private isometric world for your Grok Bots</title>
+  <meta name="description" content="Bot World is a free, open-source Electron app that shows each of your Grok Bots as an avatar in a private isometric world. Download it from GitHub and run it locally on your Mac.">
+  <link rel="canonical" href="https://bot-world.app/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Bot World">
+  <meta property="og:title" content="Bot World — a private isometric world for your Grok Bots">
+  <meta property="og:description" content="A free, MIT-licensed Electron app that places each of your Grok Bots in a private town. Download it from GitHub and run it locally.">
+  <meta property="og:url" content="https://bot-world.app/">
+  <meta property="og:image" content="https://bot-world.app/images/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Bot World — a private isometric world for your Grok Bots">
+  <meta name="twitter:description" content="A free, open-source Electron app that shows your Grok Bots in a private isometric world. Run it locally from GitHub.">
+  <meta name="twitter:image" content="https://bot-world.app/images/og.jpg">
+  <meta name="theme-color" content="#0b1020">
+  <link rel="icon" href="images/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="images/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="images/favicon-16.png">
+  <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site">
+    <div class="wrap nav">
+      <a class="brand" href="#top">
+        <img src="images/icon-192.png" width="40" height="40" alt="">
+        Bot World
+      </a>
+      <nav class="nav-links" aria-label="Page">
+        <a href="#get-started">Get started</a>
+        <a href="#limitations">Limitations</a>
+        <a href="#contribute">Contribute</a>
+        <a href="https://github.com/kahlstrom/bot-world">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="wrap hero" id="top">
+      <div>
+        <p class="eyebrow">Free and open source · MIT License</p>
+        <h1>Your Grok Bots, living in a private little town.</h1>
+        <p class="lede">
+          Bot World is a free, open-source
+          <a href="https://www.electronjs.org/">Electron</a> app that shows each of your
+          <a href="https://docs.x.ai/grok-bot/get-started">Grok Bots</a>
+          as a pixel-art avatar in a private isometric world. A bot’s place in town follows its real state — working, collaborating, waiting, idle, or off.
+          There is no hosted service. You clone it from GitHub and run it locally.
+        </p>
+        <div class="actions">
+          <a class="btn primary" href="#get-started">Run it locally</a>
+          <a class="btn" href="https://github.com/kahlstrom/bot-world">View the repo</a>
+        </div>
+      </div>
+      <figure class="hero-shot">
+        <div class="hero-frame">
+          <img src="images/world.webp" width="1440" height="900" alt="An isometric town of homes, offices, a park, and a cafe, with named bot avatars standing or sitting at their stations. A footer lists working, collaborating, idle, and off counts.">
+        </div>
+        <figcaption>A live Bot World town. Each avatar is one of your Grok Bots.</figcaption>
+      </figure>
+    </section>
+
+    <section class="wrap" id="how">
+      <h2>What it does</h2>
+      <p class="muted">
+        Bot World polls the Grok Bot desktop app’s local cache on the same Mac, read-only, about every five seconds.
+        It never reads message text. Locations, movement, and color cues come only from local metadata.
+      </p>
+      <ul class="states">
+        <li><strong>Working</strong> Sitting at an office desk, with an active ring, when a bot has recent unanswered work or a live job.</li>
+        <li><strong>Collaborating</strong> Gathered in the meeting room, with a link line between peers, after a bot-to-bot handoff.</li>
+        <li><strong>Waiting</strong> In the CEO office or on a park bench, with a “!” badge, when a bot is waiting on you.</li>
+        <li><strong>Idle</strong> Relaxing on a park bench, with the occasional stroll, after recent activity.</li>
+        <li><strong>Off</strong> Standing dimmed by its bed (or in the park if unassigned) when it has been quiet for 24 hours.</li>
+        <li><strong>Feed stale</strong> Avatars hold still and a banner appears if the Grok Bot app is closed or its heartbeat is old.</li>
+      </ul>
+    </section>
+
+    <section class="wrap" id="look">
+      <h2>What it looks like</h2>
+      <p class="muted">Screenshots from a real local session. Bot names are avatars in the world; message text is never shown.</p>
+      <div class="gallery">
+        <figure class="shot wide">
+          <img src="images/hover-labels.webp" width="1440" height="900" alt="The same town with a Park label appearing over the central green, and collaboration lines between bots in the office.">
+          <figcaption>Hover a building for its name. Collaboration lines show which bots are working together.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="images/floors-and-walls.webp" width="1600" height="1100" alt="Two custom rooms: one with mixed wood, tile, carpet, and stone floors and windowed walls, another with a sofa, a bed, and a run of blue windows.">
+          <figcaption>Paint floors and place windowed or blank walls independently, in colors you choose.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="images/edit-map.webp" width="1600" height="1100" alt="The Edit Map panel open on the Placements tab, with wall, rotate, and floor-look tools, beside the same custom rooms.">
+          <figcaption>The built-in map editor: rooms, furniture rotation, walls, and floor looks.</figcaption>
+        </figure>
+        <figure class="shot wide">
+          <img src="images/narrow-window.webp" width="390" height="700" class="narrow-shot" alt="Bot World in a narrow window, with the town zoomed in and the status legend wrapped above the Edit map button.">
+          <figcaption>The world also fits a smaller window, with the legend wrapping below the map.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="wrap" id="get-started">
+      <h2>Get started</h2>
+      <p class="muted">
+        Clone the repo, install dependencies with <a href="https://pnpm.io/">pnpm</a>, and run it on this machine.
+        These are the commands from the project
+        <a href="https://github.com/kahlstrom/bot-world/blob/main/README.md">README</a>.
+        If you skip the config file, Bot World starts with safe empty defaults.
+      </p>
+      <div class="blocks">
+        <div class="copy-block">
+          <div class="copy-head">
+            <h3>On your machine</h3>
+            <button type="button" class="btn" data-copy="cmd-human">Copy</button>
+          </div>
+          <pre id="cmd-human" tabindex="0">git clone https://github.com/kahlstrom/bot-world
+cd bot-world
+pnpm install
+
+# Desktop app
+pnpm app
+
+# Or single-process browser mode at http://127.0.0.1:4320
+# pnpm start
+
+# Or build a local macOS app into release/
+# pnpm app:pack</pre>
+        </div>
+        <div class="copy-block">
+          <div class="copy-head">
+            <h3>Ask an AI coding agent</h3>
+            <button type="button" class="btn" data-copy="cmd-agent">Copy</button>
+          </div>
+          <pre id="cmd-agent" tabindex="0">Please set up Bot World locally on this machine:
+
+1. Clone https://github.com/kahlstrom/bot-world and cd into the repo.
+2. Read AGENTS.md (and README.md / PRIVACY.md as needed) before making changes or running commands.
+3. Install dependencies with `pnpm install`.
+4. Create `data/bot-world.config.json` from `bot-world.config.example.json`:
+   - Keep `grokBotDataDir` as `null` unless I give you a custom path.
+   - Ask me if I want to add any bot IDs to `privacy.rosterOnly`, `roles.reviewer`, or `avatars`; otherwise set them to empty lists/objects (`[]` / `{}`).
+   - If I tell you about local ports to avoid during port fallback, also create `bot-world.local.json` with `reservedFallbackPorts`.
+5. Run `pnpm test` and confirm all tests pass.
+6. Start Bot World (`pnpm app` for the desktop app, or `pnpm start` for single-process browser mode) and confirm it starts cleanly.
+7. Report back with the clone path, what you configured, the test result, and how to open or reach the running app.
+
+Important: never commit personal configuration or local data (`bot-world.config.json`, `bot-world.local.json`, `data/`, or any other gitignored local files).</pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap" id="limitations">
+      <h2>Limitations</h2>
+      <div class="limits">
+        <ul>
+          <li><strong>macOS is the tested platform.</strong> Running from source and local packaging (<code>pnpm app:pack</code>) are supported and tested on macOS. Windows and Linux should be able to run from source, but they are currently untested, and native installers for those systems are future work.</li>
+          <li><strong>It reads local Grok Bot data on this machine.</strong> You need the Grok Bot desktop app installed so its local cache is on disk (on a Mac, that is typically <code>~/Library/Application Support/Grok Bot</code>). Bot World does not talk to a Grok Bot cloud service for this.</li>
+          <li><strong>It is private and single-user.</strong> The app binds to <code>127.0.0.1</code> only, sends no telemetry, and has no hosted version. There is nothing to sign up for.</li>
+          <li><strong>Metadata only.</strong> It never reads, stores, or shows message text, prompts, or tool output. A few kinds of activity (such as email to an agent inbox, or a scheduled routine run) leave no local metadata and cannot be shown.</li>
+          <li><strong>The cache format is unofficial</strong> and may change when Grok Bot updates. Bot World checks schema versions and fails loudly if the format is unsupported. See <a href="https://github.com/kahlstrom/bot-world/blob/main/PRIVACY.md">PRIVACY.md</a> for the full guarantees.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="wrap" id="contribute">
+      <h2>Contribute</h2>
+      <p class="muted">
+        Issues and pull requests are welcome at
+        <a href="https://github.com/kahlstrom/bot-world">github.com/kahlstrom/bot-world</a>.
+        Please read the README and PRIVACY.md before you start, and open an
+        <a href="https://github.com/kahlstrom/bot-world/issues">issue</a>
+        or a
+        <a href="https://github.com/kahlstrom/bot-world/pulls">pull request</a>
+        with your idea or fix. There is not a separate contributing guide yet.
+      </p>
+    </section>
+  </main>
+
+  <footer class="site">
+    <div class="wrap">
+      <nav aria-label="Footer">
+        <a href="https://github.com/kahlstrom/bot-world">GitHub</a>
+        <a href="https://github.com/kahlstrom/bot-world/blob/main/LICENSE">MIT License</a>
+        <a href="https://github.com/kahlstrom/bot-world/blob/main/PRIVACY.md">Privacy</a>
+        <a href="https://github.com/kahlstrom/bot-world/blob/main/README.md">README</a>
+      </nav>
+      <p>© 2026 Ken Ahlstrom. Bot World is free and open source under the MIT License. This page has no analytics or tracking.</p>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var live = document.createElement("p");
+      live.className = "visually-hidden";
+      live.setAttribute("aria-live", "polite");
+      live.style.position = "absolute";
+      live.style.width = "1px";
+      live.style.height = "1px";
+      live.style.overflow = "hidden";
+      live.style.clip = "rect(0, 0, 0, 0)";
+      document.body.appendChild(live);
+
+      document.querySelectorAll("[data-copy]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          var target = document.getElementById(button.getAttribute("data-copy"));
+          if (!target) return;
+          var text = target.textContent.replace(/\n$/, "");
+          var done = function () {
+            var previous = button.textContent;
+            button.textContent = "Copied";
+            live.textContent = "Copied to clipboard";
+            window.setTimeout(function () {
+              button.textContent = previous;
+              live.textContent = "";
+            }, 2000);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done).catch(function () {
+              window.prompt("Copy this text:", text);
+            });
+          } else {
+            window.prompt("Copy this text:", text);
+          }
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
