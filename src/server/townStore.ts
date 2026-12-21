@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+import { createHash } from "node:crypto";
 import { open, readFile, rm } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { URL, fileURLToPath } from "node:url";
@@ -51,9 +53,19 @@ export const DEFAULT_TOWN_FILE = resolve(
   fileURLToPath(new URL("../../data/town.json", import.meta.url)),
 );
 
+/** Default organic-mode persistence path (`data/organic-town.json` in the project root, gitignored). */
+export const DEFAULT_ORGANIC_TOWN_FILE = resolve(
+  fileURLToPath(new URL("../../data/organic-town.json", import.meta.url)),
+);
+
 /** Optional load options (roster bot ids enable one-time v1 home-assignment migration). */
 interface TownLoadOptions {
   readonly migrateWithBotIds?: readonly string[];
+}
+
+/** Optional store behavior overrides (e.g. blank all-grass default/reset in organic mode). */
+interface TownStoreOptions {
+  readonly defaultSpec?: () => FreeformTownSpec;
 }
 
 /** Result returned by loading the persisted town file (and by `GET /api/town`). */
@@ -64,13 +76,14 @@ type TownLoadResult =
       readonly error: null;
     }
   | {
-      readonly spec: null;
+      readonly spec: FreeformTownSpec | null;
       readonly source: "default";
       readonly error: string | null;
     };
 
 interface TownStore {
   readonly filePath: string;
+  readonly getRevision: () => number;
   readonly load: (options?: TownLoadOptions) => Promise<TownLoadResult>;
   readonly save: (candidateSpec: unknown) => Promise<FreeformTownSpec>;
   readonly reset: () => Promise<FreeformTownSpec>;
@@ -421,9 +434,14 @@ function snapshotStickyHomeAssignments(spec: TownSpec, botIds: readonly string[]
   });
 }
 
-async function writeTownFileAtomic(filePath: string, spec: FreeformTownSpec): Promise<void> {
+function fingerprintTownBytes(rawBytes: Uint8Array): string {
+  return `saved:${createHash("sha256").update(rawBytes).digest("hex")}`;
+}
+
+async function writeTownFileAtomic(filePath: string, spec: FreeformTownSpec): Promise<string> {
   const payload = `${JSON.stringify({ schemaVersion: FREEFORM_TOWN_SCHEMA_VERSION, spec }, null, 2)}\n`;
   await writeFileAtomic(filePath, payload);
+  return fingerprintTownBytes(Buffer.from(payload, "utf8"));
 }
 
 function expandParsedTownInMemory(parsed: ParsedTownFile): FreeformTownSpec {
@@ -453,13 +471,41 @@ function expandParsedTownInMemory(parsed: ParsedTownFile): FreeformTownSpec {
  * file untouched without writing a backup, and falls back safely with an
  * `error` message.
  */
-export function createTownStore(filePath: string = DEFAULT_TOWN_FILE): TownStore {
+export function createTownStore(
+  filePath: string = DEFAULT_TOWN_FILE,
+  options?: TownStoreOptions,
+): TownStore {
   const resolvedPath = resolve(filePath);
+  const customDefaultSpec = options?.defaultSpec;
   let writeQueue: Promise<void> = Promise.resolve();
+  let revision = 0;
+  let lastKnownFingerprint: string | null = null;
   let lastLoggedError: string | null = null;
   let lastLoggedLoadWarning: string | null = null;
   let lastLoggedMigrationWarning: string | null = null;
   let loggedClockTowerMigration = false;
+
+  const fallbackLoadResult = (error: string | null): TownLoadResult => ({
+    spec: customDefaultSpec !== undefined ? customDefaultSpec() : null,
+    source: "default",
+    error,
+  });
+
+  const observeDiskFingerprint = (fingerprint: string): void => {
+    if (lastKnownFingerprint === null) {
+      lastKnownFingerprint = fingerprint;
+      return;
+    }
+    if (lastKnownFingerprint !== fingerprint) {
+      lastKnownFingerprint = fingerprint;
+      revision += 1;
+    }
+  };
+
+  const commitWrittenFingerprint = (fingerprint: string): void => {
+    lastKnownFingerprint = fingerprint;
+    revision += 1;
+  };
 
   const logFallbackOnce = (reason: string): void => {
     if (lastLoggedError === reason) {
@@ -557,10 +603,12 @@ export function createTownStore(filePath: string = DEFAULT_TOWN_FILE): TownStore
   const load = async (options?: TownLoadOptions): Promise<TownLoadResult> => {
     const readResult = await readParsedFromDisk();
     if (readResult.kind === "missing") {
-      return { spec: null, source: "default", error: null };
+      observeDiskFingerprint("missing");
+      return fallbackLoadResult(null);
     }
     if (readResult.kind === "error") {
-      return { spec: null, source: "default", error: readResult.reason };
+      observeDiskFingerprint("error");
+      return fallbackLoadResult(readResult.reason);
     }
 
     const migrateWithBotIds = options?.migrateWithBotIds;
@@ -570,16 +618,19 @@ export function createTownStore(filePath: string = DEFAULT_TOWN_FILE): TownStore
       return await enqueueWrite(async () => {
         const freshRead = await readParsedFromDisk();
         if (freshRead.kind === "missing") {
-          return { spec: null, source: "default", error: null };
+          observeDiskFingerprint("missing");
+          return fallbackLoadResult(null);
         }
         if (freshRead.kind === "error") {
-          return { spec: null, source: "default", error: freshRead.reason };
+          observeDiskFingerprint("error");
+          return fallbackLoadResult(freshRead.reason);
         }
         const freshPlan = resolveLoadMigrationPlan(freshRead.parsed, migrateWithBotIds);
         if (
           !freshPlan.shouldPersist ||
           freshRead.parsed.schemaVersion === FREEFORM_TOWN_SCHEMA_VERSION
         ) {
+          observeDiskFingerprint(fingerprintTownBytes(freshRead.rawBytes));
           return {
             spec: expandParsedTownInMemory(freshRead.parsed),
             source: "saved",
@@ -597,17 +648,25 @@ export function createTownStore(filePath: string = DEFAULT_TOWN_FILE): TownStore
             `v${freshRead.parsed.schemaVersion}`,
             freshRead.rawBytes,
           );
-          await writeTownFileAtomic(resolvedPath, migrated);
+          const writtenFingerprint = await writeTownFileAtomic(resolvedPath, migrated);
+          if (lastKnownFingerprint === null) {
+            lastKnownFingerprint = writtenFingerprint;
+          } else {
+            commitWrittenFingerprint(writtenFingerprint);
+          }
           lastLoggedMigrationWarning = null;
           if (freshPlan.clockTower !== null) {
             logClockTowerMigrationOnce(freshRead.parsed.schemaVersion, freshPlan.clockTower);
           }
         } catch (error) {
+          observeDiskFingerprint(fingerprintTownBytes(freshRead.rawBytes));
           logMigrationWarningOnce(formatMigrationPersistError(error));
         }
         return { spec: migrated, source: "saved", error: null };
       });
     }
+
+    observeDiskFingerprint(fingerprintTownBytes(readResult.rawBytes));
 
     if (readResult.parsed.schemaVersion === FREEFORM_TOWN_SCHEMA_VERSION) {
       if (readResult.parsed.validationNotes.length > 0) {
@@ -632,15 +691,22 @@ export function createTownStore(filePath: string = DEFAULT_TOWN_FILE): TownStore
           candidateSpec,
           current.kind === "ok" ? { previous: current.parsed.spec } : undefined,
         );
-        await writeTownFileAtomic(resolvedPath, validated);
+        const writtenFingerprint = await writeTownFileAtomic(resolvedPath, validated);
+        commitWrittenFingerprint(writtenFingerprint);
         lastLoggedError = null;
         lastLoggedLoadWarning = null;
         return validated;
       }
-      const previous = current.kind === "ok" ? current.parsed.spec : DEFAULT_FREEFORM_TOWN_SPEC();
+      const previous =
+        current.kind === "ok"
+          ? current.parsed.spec
+          : customDefaultSpec !== undefined
+            ? customDefaultSpec()
+            : DEFAULT_FREEFORM_TOWN_SPEC();
       const validated = validateEditedTownSpec(candidateSpec, { previous });
       const migrated = migrateTownSpecToFreeform(validated);
-      await writeTownFileAtomic(resolvedPath, migrated);
+      const writtenFingerprint = await writeTownFileAtomic(resolvedPath, migrated);
+      commitWrittenFingerprint(writtenFingerprint);
       lastLoggedError = null;
       lastLoggedLoadWarning = null;
       return migrated;
@@ -649,7 +715,10 @@ export function createTownStore(filePath: string = DEFAULT_TOWN_FILE): TownStore
 
   const reset = (): Promise<FreeformTownSpec> => {
     return enqueueWrite(async () => {
-      const validated = validateResetTownSpec();
+      const validated =
+        customDefaultSpec !== undefined
+          ? validateEditedFreeformTownSpec(customDefaultSpec())
+          : validateResetTownSpec();
       let existingBytes: Uint8Array | null = null;
       try {
         existingBytes = await readFile(resolvedPath);
@@ -661,7 +730,8 @@ export function createTownStore(filePath: string = DEFAULT_TOWN_FILE): TownStore
       if (existingBytes !== null) {
         await writeExclusiveBackup(resolvedPath, "reset", existingBytes);
       }
-      await writeTownFileAtomic(resolvedPath, validated);
+      const writtenFingerprint = await writeTownFileAtomic(resolvedPath, validated);
+      commitWrittenFingerprint(writtenFingerprint);
       lastLoggedError = null;
       lastLoggedLoadWarning = null;
       return validated;
@@ -670,6 +740,7 @@ export function createTownStore(filePath: string = DEFAULT_TOWN_FILE): TownStore
 
   return {
     filePath: resolvedPath,
+    getRevision: () => revision,
     load,
     save,
     reset,

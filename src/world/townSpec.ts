@@ -2815,6 +2815,21 @@ const DEFAULT_FREEFORM_STAMPS: readonly DefaultStampPlacement[] = [
 ];
 
 /**
+ * Builds the blank 24x24 all-grass Schema 4 `FreeformTownSpec` used as the
+ * starting and reset town in organic mode.
+ */
+export function BLANK_ORGANIC_TOWN_SPEC(): FreeformTownSpec {
+  return {
+    cols: DEFAULT_TOWN_COLS,
+    rows: DEFAULT_TOWN_ROWS,
+    floors: [],
+    wallEdges: [],
+    doors: [],
+    items: [],
+  };
+}
+
+/**
  * Builds the fixed 24x24 Schema 4 default and reset-to-default `FreeformTownSpec`
  * directly from freeform layers, catalog stamp objects, and labeled regions
  * (without legacy home stage or 7x7 plot reserve metadata).

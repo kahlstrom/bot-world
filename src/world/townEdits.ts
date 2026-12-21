@@ -556,7 +556,7 @@ function shiftRoom(room: PlacedRoom, dx: number, dy: number): PlacedRoom {
   };
 }
 
-function resolveExpandDeltas(
+export function resolveExpandDeltas(
   direction: ExpandDirection,
   amount: number,
 ): { readonly addCols: number; readonly addRows: number; readonly dx: number; readonly dy: number } {
@@ -835,7 +835,7 @@ function buildItemTileMap(items: readonly PlacedItem[]): Map<string, PlacedItem>
   return map;
 }
 
-function rectsOverlap(a: TileRect, b: TileRect): boolean {
+export function rectsOverlap(a: TileRect, b: TileRect): boolean {
   return (
     a.x < b.x + b.width &&
     a.x + a.width > b.x &&
@@ -1332,6 +1332,133 @@ export function assignItemBot(
     doors: spec.doors,
     items: nextItems,
     ...optionalFreeformMeta(spec),
+  };
+}
+
+const MAX_REGION_LABEL_LENGTH = 80;
+const MAX_REGION_ID_LENGTH = 80;
+
+function slugifyRegionLabel(label: string): string {
+  const slug = label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  return slug.length > 0 ? slug : "region";
+}
+
+/** Input for adding a custom labeled region (labels only, no roomType or floor/item changes). */
+interface AddFreeformRegionLabelInput {
+  readonly id?: string;
+  readonly label: string;
+  readonly rect: TileRect;
+}
+
+/**
+ * Purely adds a custom labeled region to `spec.regions` (labels only; never modifies
+ * floors, walls, doors, or items and never grants station roles).
+ */
+export function addFreeformRegionLabel(
+  spec: FreeformTownSpec,
+  input: AddFreeformRegionLabelInput,
+): FreeformTownSpec {
+  const rawLabel = input.label;
+  if (typeof rawLabel !== "string" || rawLabel.includes("\0") || /[\r\n]/.test(rawLabel)) {
+    throw new TownSpecValidationError("Region label must be a single-line string");
+  }
+  const label = rawLabel.trim();
+  if (label.length === 0 || label.length > MAX_REGION_LABEL_LENGTH) {
+    throw new TownSpecValidationError(
+      `Region label must be 1..${MAX_REGION_LABEL_LENGTH} characters`,
+    );
+  }
+
+  const { rect } = input;
+  assertSafeIntCoord(rect.x, "Region rect x");
+  assertSafeIntCoord(rect.y, "Region rect y");
+  assertSafeIntCoord(rect.width, "Region rect width");
+  assertSafeIntCoord(rect.height, "Region rect height");
+  if (rect.width < 1 || rect.height < 1) {
+    throw new TownSpecValidationError("Region rect width and height must be positive integers");
+  }
+  const normalizedRect: TileRect = {
+    x: rect.x,
+    y: rect.y,
+    width: rect.width,
+    height: rect.height,
+  };
+  if (!isRectInBounds(normalizedRect, spec.cols, spec.rows)) {
+    throw new TownSpecValidationError(
+      `Region "${label}" rect (${normalizedRect.x},${normalizedRect.y} ${normalizedRect.width}x${normalizedRect.height}) is out of bounds for ${spec.cols}x${spec.rows} town`,
+      { code: "out-of-bounds" },
+    );
+  }
+
+  const existingRegions = spec.regions ?? [];
+  const existingIds = new Set(existingRegions.map((region) => region.id));
+  let id: string;
+  if (input.id !== undefined) {
+    if (typeof input.id !== "string" || input.id.includes("\0") || /[\r\n]/.test(input.id)) {
+      throw new TownSpecValidationError("Region id must be a single-line string");
+    }
+    const trimmedId = input.id.trim();
+    if (trimmedId.length === 0 || trimmedId.length > MAX_REGION_ID_LENGTH) {
+      throw new TownSpecValidationError(
+        `Region id must be 1..${MAX_REGION_ID_LENGTH} characters`,
+      );
+    }
+    if (existingIds.has(trimmedId)) {
+      throw new TownSpecValidationError(`Duplicate region id "${trimmedId}"`);
+    }
+    id = trimmedId;
+  } else {
+    id = nextUniqueId(
+      existingIds,
+      `${slugifyRegionLabel(label)}-${normalizedRect.x}-${normalizedRect.y}`,
+    );
+  }
+
+  const nextRegion: LabeledRegionSpec = {
+    id,
+    label,
+    rect: normalizedRect,
+  };
+
+  return {
+    cols: spec.cols,
+    rows: spec.rows,
+    floors: spec.floors,
+    wallEdges: spec.wallEdges,
+    doors: spec.doors,
+    items: spec.items,
+    ...optionalFreeformMeta(spec, { regions: [...existingRegions, nextRegion] }),
+  };
+}
+
+/**
+ * Purely removes a labeled region entry from `spec.regions` without modifying
+ * floors, walls, doors, or items (labels only).
+ */
+export function removeFreeformRegionLabel(
+  spec: FreeformTownSpec,
+  regionId: string,
+): FreeformTownSpec {
+  const existingRegions = spec.regions ?? [];
+  const target = existingRegions.find((region) => region.id === regionId);
+  if (target === undefined) {
+    throw new TownSpecValidationError(`Region "${regionId}" not found`);
+  }
+  const nextRegions = existingRegions.filter((region) => region.id !== regionId);
+  return {
+    cols: spec.cols,
+    rows: spec.rows,
+    floors: spec.floors,
+    wallEdges: spec.wallEdges,
+    doors: spec.doors,
+    items: spec.items,
+    ...optionalFreeformMeta(spec, {
+      regions: nextRegions.length > 0 ? nextRegions : undefined,
+    }),
   };
 }
 

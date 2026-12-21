@@ -1,8 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import { withNoUnhandledRejections } from "../../test/support/rejectionHelpers.ts";
-import { createTownLoader, resetTown, saveTownSpec } from "./townClient.ts";
+import {
+  createTownLoader,
+  createTownRevisionSync,
+  fetchBuildLog,
+  fetchPersonas,
+  resetTown,
+  saveTownSpec,
+} from "./townClient.ts";
 import { assignItemBot, placeRoom, resetFreeformTownSpec, stampRoom } from "./townEdits.ts";
 import {
+  BLANK_ORGANIC_TOWN_SPEC,
   DEFAULT_TOWN_SPEC,
   TownSpecValidationError,
   type FreeformTownSpec,
@@ -486,5 +494,215 @@ describe("Schema 4 FreeformTownSpec client support", () => {
     const resetResult = await resetTown({ fetchImpl: resetFetch });
     expect(resetResult).toEqual(defaultFreeform);
     expectTownPutCall(resetFetch, { reset: true });
+  });
+
+  it("loads a blank 24x24 organic grass town cleanly and preserves organic error fallback spec", async () => {
+    const blank = BLANK_ORGANIC_TOWN_SPEC();
+    const cleanFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(makeJsonResponse({ spec: blank, source: "default", error: null }));
+    const clean = setupLoader(cleanFetch);
+    expect(await clean.loader.reloadTown()).toEqual({ kind: "saved", spec: blank, warning: false });
+    expect(clean.setTownSpec).toHaveBeenCalledWith(blank);
+    expect(clean.setTownLoadWarning).toHaveBeenCalledWith(false);
+
+    const errorFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        makeJsonResponse({ spec: blank, source: "default", error: "Malformed organic file" }),
+      );
+    const fallback = setupLoader(errorFetch);
+    expect(await fallback.loader.reloadTown()).toEqual({
+      kind: "default",
+      spec: blank,
+      warning: true,
+    });
+    expect(fallback.setTownSpec).toHaveBeenCalledWith(blank);
+    expect(fallback.setTownLoadWarning).toHaveBeenCalledWith(true);
+  });
+});
+
+describe("createTownRevisionSync and live reload deferral", () => {
+  it("baselines the first revision without reloading, triggers on revision changes, and defers during active Edit Map sessions", () => {
+    const sync = createTownRevisionSync();
+
+    // Missing or invalid revisions are ignored.
+    expect(sync.observeRevision(undefined, false)).toBe(false);
+    expect(sync.observeRevision(-1, false)).toBe(false);
+    expect(sync.getState()).toEqual({
+      appliedRevision: null,
+      latestRevision: null,
+      reloadPending: false,
+    });
+
+    // First valid revision sets baseline (startup reloadTown handles initial load).
+    expect(sync.observeRevision(0, false)).toBe(false);
+    expect(sync.observeRevision(0, false)).toBe(false);
+    expect(sync.shouldReloadOnEditExit()).toBe(false);
+
+    // Revision increments while not editing -> triggers live reload immediately.
+    expect(sync.observeRevision(1, false)).toBe(true);
+    expect(sync.getState()).toEqual({
+      appliedRevision: 0,
+      latestRevision: 1,
+      reloadPending: true,
+    });
+
+    // Once reload succeeds for revision 1, pending clears.
+    sync.markReloadApplied(1);
+    expect(sync.observeRevision(1, false)).toBe(false);
+    expect(sync.shouldReloadOnEditExit()).toBe(false);
+
+    // Revision changes while Edit Map is active -> deferred without disrupting editing.
+    expect(sync.observeRevision(2, true)).toBe(false);
+    expect(sync.observeRevision(3, true)).toBe(false);
+    expect(sync.shouldReloadOnEditExit()).toBe(true);
+    expect(sync.getState()).toEqual({
+      appliedRevision: 1,
+      latestRevision: 3,
+      reloadPending: true,
+    });
+
+    // Exiting Edit Map triggers reload; if a newer revision arrived mid-reload, pending stays true.
+    sync.markReloadApplied(2);
+    expect(sync.getState().reloadPending).toBe(true);
+    expect(sync.observeRevision(3, false)).toBe(true);
+    sync.markReloadApplied(3);
+    expect(sync.getState()).toEqual({
+      appliedRevision: 3,
+      latestRevision: 3,
+      reloadPending: false,
+    });
+
+    // Explicit deferral keeps retry pending on next non-edit poll.
+    sync.markReloadDeferred();
+    expect(sync.shouldReloadOnEditExit()).toBe(true);
+    expect(sync.observeRevision(3, false)).toBe(true);
+  });
+
+  it("defers live town reloads when Edit Map opens mid-flight and preserves current town on transient fetch errors", async () => {
+    const editedSpec = stampRoom(BLANK_ORGANIC_TOWN_SPEC(), "cafe", 2, 2);
+    let editActive = false;
+    const setTownSpec = vi.fn<(spec: AnyTownSpec | null) => void>();
+    const setTownLoadWarning = vi.fn<(visible: boolean) => void>();
+    const onError = vi.fn();
+
+    const deferred = createDeferredResponse();
+    const fetchSpy = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(() => deferred.promise)
+      .mockRejectedValueOnce(new Error("ECONNRESET"))
+      .mockResolvedValueOnce(makeJsonResponse({ spec: editedSpec, source: "saved", error: null }));
+
+    const loader = createTownLoader(
+      { setTownSpec, setTownLoadWarning },
+      {
+        fetchImpl: fetchSpy,
+        onError,
+        shouldApply: () => !editActive,
+      },
+    );
+
+    // 1. Live reload starts while not editing, then user enters Edit Map before response arrives.
+    const inFlight = loader.reloadTownLive();
+    editActive = true;
+    deferred.resolve(makeJsonResponse({ spec: editedSpec, source: "saved", error: null }));
+    expect(await inFlight).toEqual({ status: "deferred" });
+    expect(setTownSpec).not.toHaveBeenCalled();
+
+    // 2. While Edit Map is active, reloadTownLive immediately defers without fetching.
+    expect(await loader.reloadTownLive()).toEqual({ status: "deferred" });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // 3. Edit Map closes, transient fetch error preserves current town instead of resetting to default.
+    editActive = false;
+    expect(await loader.reloadTownLive()).toEqual({ status: "failed" });
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(setTownSpec).not.toHaveBeenCalled();
+
+    // 4. Subsequent live reload succeeds and applies cleanly.
+    expect(await loader.reloadTownLive()).toEqual({
+      status: "applied",
+      result: { kind: "saved", spec: editedSpec, warning: false },
+    });
+    expect(setTownSpec).toHaveBeenCalledTimes(1);
+    expect(setTownSpec).toHaveBeenCalledWith(editedSpec);
+    expect(setTownLoadWarning).toHaveBeenCalledWith(false);
+  });
+});
+
+describe("fetchPersonas and fetchBuildLog", () => {
+  it("fetches and parses /api/personas and returns { ok: false } without throwing on failures", async () => {
+    const validPayload = {
+      "bot-alpha": {
+        title: "Town Architect",
+        bio: "Loves plazas and quiet corners.",
+        criteria: "Prioritizes clear walkways.",
+        updatedAt: 1_760_000_000_000,
+      },
+    };
+    const okFetch = vi.fn<typeof fetch>().mockResolvedValue(makeJsonResponse(validPayload));
+    const okResult = await fetchPersonas({ fetchImpl: okFetch });
+    expect(okFetch).toHaveBeenCalledWith("/api/personas", { cache: "no-store" });
+    expect(okResult.ok).toBe(true);
+    if (okResult.ok) {
+      expect(okResult.personas.get("bot-alpha")).toEqual(validPayload["bot-alpha"]);
+    }
+
+    // Empty personas map in classic mode parses cleanly.
+    const emptyFetch = vi.fn<typeof fetch>().mockResolvedValue(makeJsonResponse({}));
+    const emptyRes = await fetchPersonas({ fetchImpl: emptyFetch });
+    expect(emptyRes.ok).toBe(true);
+    if (emptyRes.ok) {
+      expect(emptyRes.personas.size).toBe(0);
+    }
+
+    const onError = vi.fn();
+    const badFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("err", { status: 500 }))
+      .mockResolvedValueOnce(makeJsonResponse(["not-an-object"]))
+      .mockResolvedValueOnce(makeJsonResponse({ "bot-a": { title: "", bio: "b", criteria: "c", updatedAt: 1 } }));
+
+    expect(await fetchPersonas({ fetchImpl: badFetch, onError })).toEqual({ ok: false });
+    expect(await fetchPersonas({ fetchImpl: badFetch, onError })).toEqual({ ok: false });
+    expect(await fetchPersonas({ fetchImpl: badFetch, onError })).toEqual({ ok: false });
+    expect(onError).toHaveBeenCalledTimes(3);
+  });
+
+  it("fetches and parses /api/build-log with limit and returns { ok: false } without throwing on failures", async () => {
+    const entries = [
+      {
+        id: "entry-1",
+        timestamp: 1_760_000_000_000,
+        botId: "bot-alpha",
+        action: "place-item",
+        summary: "Placed desk at (2, 3)",
+        reason: "Need a workspace",
+        revision: 1,
+      },
+    ];
+    const okFetch = vi.fn<typeof fetch>().mockResolvedValue(makeJsonResponse(entries));
+    const okResult = await fetchBuildLog({ fetchImpl: okFetch, limit: 25 });
+    expect(okFetch).toHaveBeenCalledWith("/api/build-log?limit=25", { cache: "no-store" });
+    expect(okResult).toEqual({ ok: true, entries });
+
+    // Empty build log in classic mode parses cleanly.
+    const emptyLogFetch = vi.fn<typeof fetch>().mockResolvedValue(makeJsonResponse([]));
+    expect(await fetchBuildLog({ fetchImpl: emptyLogFetch })).toEqual({ ok: true, entries: [] });
+
+    const onError = vi.fn();
+    const badFetch = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(new Response("boom", { status: 503 }))
+      .mockResolvedValueOnce(makeJsonResponse({ not: "an-array" }))
+      .mockResolvedValueOnce(makeJsonResponse([{ id: "e", timestamp: -5, botId: "b", action: "a", summary: "s" }]));
+
+    expect(await fetchBuildLog({ fetchImpl: badFetch, onError })).toEqual({ ok: false });
+    expect(await fetchBuildLog({ fetchImpl: badFetch, onError })).toEqual({ ok: false });
+    expect(await fetchBuildLog({ fetchImpl: badFetch, onError })).toEqual({ ok: false });
+    expect(await fetchBuildLog({ fetchImpl: badFetch, onError })).toEqual({ ok: false });
+    expect(onError).toHaveBeenCalledTimes(4);
   });
 });

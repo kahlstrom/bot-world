@@ -418,6 +418,26 @@ function parseWorldUsage(raw: unknown): WorldUsage | null {
   };
 }
 
+function parseWorldMode(raw: unknown): WorldSnapshot["mode"] {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (raw === "classic" || raw === "organic") {
+    return raw;
+  }
+  throw new Error("Invalid mode field in /api/world response");
+}
+
+function parseTownRevision(raw: unknown): number | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0) {
+    return raw;
+  }
+  throw new Error("Invalid townRevision field in /api/world response");
+}
+
 /** Validates raw JSON from `/api/world` into a typed `WorldSnapshot`. */
 export function parseWorldSnapshot(raw: unknown): WorldSnapshot {
   if (!isRecord(raw)) {
@@ -445,6 +465,9 @@ export function parseWorldSnapshot(raw: unknown): WorldSnapshot {
           return filteredPeers.length === bot.peers.length ? bot : { ...bot, peers: filteredPeers };
         });
 
+  const mode = parseWorldMode(raw.mode);
+  const townRevision = parseTownRevision(raw.townRevision);
+
   return {
     generatedAt: raw.generatedAt,
     feedStale: raw.feedStale,
@@ -452,6 +475,8 @@ export function parseWorldSnapshot(raw: unknown): WorldSnapshot {
     bots,
     packages: parseWorldPackages(raw.packages, rosterOnlyIds),
     usage: parseWorldUsage(raw.usage),
+    ...(mode !== undefined ? { mode } : {}),
+    ...(townRevision !== undefined ? { townRevision } : {}),
   };
 }
 
@@ -3752,6 +3777,7 @@ function townMapFingerprint(map: TownMap): string {
     ...(map.wallSegments !== undefined ? { wallSegments: map.wallSegments } : {}),
     ...(map.doors !== undefined ? { doors: map.doors } : {}),
     ...(map.regions !== undefined ? { regions: map.regions } : {}),
+    ...(map.floorLooks !== undefined ? { floorLooks: map.floorLooks } : {}),
   });
 }
 
@@ -3924,6 +3950,11 @@ export class DynamicWorldRenderer {
     this.viewportWidth = Math.max(1, width);
     this.viewportHeight = Math.max(1, height);
     this.renderer.resize(this.viewportWidth, this.viewportHeight);
+  }
+
+  /** Returns the current camera zoom and pan state. */
+  getCamera(): CameraState {
+    return this.renderer.getCamera();
   }
 
   zoomAt(factor: number, screenPoint: ScreenPoint): void {

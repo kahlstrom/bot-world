@@ -15,6 +15,7 @@ import {
   EXPAND_DIRECTIONS,
   MAX_EXPAND_AMOUNT,
   MIN_EXPAND_AMOUNT,
+  addFreeformRegionLabel,
   assignHomeBot,
   assignItemBot,
   expandFreeformTown,
@@ -26,6 +27,7 @@ import {
   placeRoom,
   removeFreeformItem,
   removeFreeformRegion,
+  removeFreeformRegionLabel,
   removeOutdoorDecor,
   removeRoom,
   resetFreeformTownSpec,
@@ -51,6 +53,7 @@ import {
 } from "./townEdits.ts";
 import { createTownMap } from "./townMap.ts";
 import {
+  BLANK_ORGANIC_TOWN_SPEC,
   DEFAULT_FREEFORM_TOWN_SPEC,
   DEFAULT_TOWN_SPEC,
   MAX_TOWN_SIDE,
@@ -2986,5 +2989,71 @@ describe("Schema 4 freeform stamps, role-object assignments, expand, and friendl
       "grass",
     );
     expect("wallLooks" in afterOnlyOrphanErase).toBe(false);
+  });
+
+  it("adds and removes custom labeled regions on spec.regions without modifying floors or items", () => {
+    let spec = BLANK_ORGANIC_TOWN_SPEC();
+    spec = setFreeformFloorTile(spec, { x: 4, y: 4 }, "house-wood");
+    spec = setFreeformDoorEdge(spec, { x: 4, y: 4, edge: "south" }, true);
+    spec = placeFreeformItem(spec, "tree", 10, 10);
+
+    const withAutoId = addFreeformRegionLabel(spec, {
+      label: "East Meadow",
+      rect: { x: 8, y: 8, width: 5, height: 5 },
+    });
+    expect(withAutoId.regions).toEqual([
+      { id: "east-meadow-8-8", label: "East Meadow", rect: { x: 8, y: 8, width: 5, height: 5 } },
+    ]);
+    expect(withAutoId.floors).toEqual(spec.floors);
+    expect(withAutoId.items).toEqual(spec.items);
+
+    const withExplicitId = addFreeformRegionLabel(withAutoId, {
+      id: "workshop-wing",
+      label: "Workshop Wing",
+      rect: { x: 3, y: 3, width: 3, height: 3 },
+    });
+    expect(withExplicitId.regions).toHaveLength(2);
+    expect(withExplicitId.regions?.[1]).toEqual({
+      id: "workshop-wing",
+      label: "Workshop Wing",
+      rect: { x: 3, y: 3, width: 3, height: 3 },
+    });
+
+    // Rejects duplicate id, out-of-bounds rect, and empty label.
+    expect(() =>
+      addFreeformRegionLabel(withExplicitId, {
+        id: "workshop-wing",
+        label: "Other",
+        rect: { x: 0, y: 0, width: 2, height: 2 },
+      }),
+    ).toThrow(TownSpecValidationError);
+    expect(() =>
+      addFreeformRegionLabel(withExplicitId, {
+        label: "Too Far",
+        rect: { x: 22, y: 22, width: 4, height: 4 },
+      }),
+    ).toThrow(TownSpecValidationError);
+    expect(() =>
+      addFreeformRegionLabel(withExplicitId, {
+        label: "   ",
+        rect: { x: 0, y: 0, width: 2, height: 2 },
+      }),
+    ).toThrow(TownSpecValidationError);
+
+    // Removing a region label leaves floors, doors, and items untouched.
+    const afterRemoveOne = removeFreeformRegionLabel(withExplicitId, "workshop-wing");
+    expect(afterRemoveOne.regions).toEqual([
+      { id: "east-meadow-8-8", label: "East Meadow", rect: { x: 8, y: 8, width: 5, height: 5 } },
+    ]);
+    expect(afterRemoveOne.floors).toEqual(spec.floors);
+    expect(afterRemoveOne.doors).toEqual(spec.doors);
+    expect(afterRemoveOne.items).toEqual(spec.items);
+
+    const afterRemoveAll = removeFreeformRegionLabel(afterRemoveOne, "east-meadow-8-8");
+    expect("regions" in afterRemoveAll).toBe(false);
+    expect(afterRemoveAll.items).toEqual(spec.items);
+    expect(() => removeFreeformRegionLabel(afterRemoveAll, "missing")).toThrow(
+      TownSpecValidationError,
+    );
   });
 });

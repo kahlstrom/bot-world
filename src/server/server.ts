@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
@@ -43,14 +44,25 @@ import {
 } from "../shared/avatar.ts";
 import { isRecord } from "../shared/isRecord.ts";
 import { ITEM_CATALOG } from "../world/rooms.ts";
+import { formatTownValidationError } from "../world/townEdits.ts";
 import {
+  BLANK_ORGANIC_TOWN_SPEC,
   DEFAULT_FREEFORM_TOWN_SPEC,
   TownSpecValidationError,
   isFreeformTownSpec,
   type FreeformTownSpec,
   type TownSpec,
 } from "../world/townSpec.ts";
-import { DEFAULT_AVATARS_FILE, createAvatarStore } from "./avatarStore.ts";
+import {
+  DEFAULT_AVATARS_FILE,
+  DEFAULT_ORGANIC_AVATARS_FILE,
+  createAvatarStore,
+} from "./avatarStore.ts";
+import {
+  DEFAULT_ORGANIC_BUILD_LOG_FILE,
+  MAX_BUILD_LOG_ENTRIES,
+  createBuildLogStore,
+} from "./buildLogStore.ts";
 import {
   DEFAULT_CONFIG_FILE,
   MAX_BOT_ID_LENGTH,
@@ -61,19 +73,55 @@ import {
   parseReservedPortsList,
   resolveLocalConfigPath,
 } from "./config.ts";
+import {
+  DEFAULT_ORGANIC_PERSONAS_FILE,
+  PersonaValidationError,
+  createPersonaStore,
+  parsePersonaInput,
+  type BotPersona,
+} from "./personaStore.ts";
+import {
+  DEFAULT_SUMMARY_BUILD_LOG_LIMIT,
+  OrganicActionRequestError,
+  OrganicBotAccessError,
+  OrganicOwnershipConflictError,
+  applyOrganicActionsBatch,
+  buildOrganicCatalog,
+  buildOrganicSummary,
+  parseOrganicActionsRequest,
+} from "./organicActions.ts";
+import {
+  DEFAULT_ORGANIC_OWNERSHIP_FILE,
+  createOwnershipStore,
+} from "./organicOwnershipStore.ts";
 import { createStaticFileHandler, type StaticFileHandler } from "./staticFiles.ts";
-import { DEFAULT_TOWN_FILE, createTownStore } from "./townStore.ts";
+import {
+  DEFAULT_ORGANIC_TOWN_FILE,
+  DEFAULT_TOWN_FILE,
+  createTownStore,
+} from "./townStore.ts";
 
 const DEFAULT_SERVER_HOST = "127.0.0.1";
 const DEFAULT_SERVER_PORT = 4310;
 export const DEFAULT_FALLBACK_PREFERRED_PORT = 4320;
 const VITE_DEV_PORT = 4311;
 const DEFAULT_POLL_MS = 5000;
+const WORLD_MODE_ENV_VAR = "BOT_WORLD_MODE";
 const AVATARS_ROUTE_PREFIX = "/api/avatars/";
+const PERSONAS_ROUTE_PATH = "/api/personas";
+const PERSONAS_ROUTE_PREFIX = "/api/personas/";
+const BUILD_LOG_ROUTE_PATH = "/api/build-log";
+const ORGANIC_CATALOG_ROUTE_PATH = "/api/organic/catalog";
+const ORGANIC_SUMMARY_ROUTE_PATH = "/api/organic/summary";
+const ORGANIC_ACTIONS_ROUTE_PATH = "/api/organic/actions";
 const TOWN_ROUTE_PATH = "/api/town";
 const MAX_AVATAR_BODY_BYTES = 8 * 1024;
+const MAX_PERSONA_BODY_BYTES = 16 * 1024;
 const MAX_TOWN_BODY_BYTES = 256 * 1024;
+const MAX_ORGANIC_ACTIONS_BODY_BYTES = 256 * 1024;
 const MAX_FALLBACK_BIND_ATTEMPTS = 16;
+
+type WorldMode = "classic" | "organic";
 
 const DEFAULT_RESERVED_FALLBACK_PORTS: ReadonlySet<number> = new Set([
   DEFAULT_SERVER_PORT,
@@ -81,6 +129,7 @@ const DEFAULT_RESERVED_FALLBACK_PORTS: ReadonlySet<number> = new Set([
 ]);
 
 export interface StartServerOptions {
+  readonly mode?: WorldMode;
   readonly port?: number;
   readonly host?: string;
   readonly cacheDir?: string;
@@ -88,6 +137,9 @@ export interface StartServerOptions {
   readonly jobsDir?: string;
   readonly avatarsFile?: string;
   readonly townFile?: string;
+  readonly personasFile?: string;
+  readonly buildLogFile?: string;
+  readonly ownershipFile?: string;
   readonly configFile?: string;
   readonly localConfigFile?: string;
   readonly reservedFallbackPorts?: readonly number[];
@@ -126,11 +178,13 @@ export interface WorldSnapshot {
   readonly packages: readonly WorldPackage[];
   /** Safe account-level weekly usage numbers, or `null` when missing, invalid, or stale. */
   readonly usage?: WorldUsage | null;
+  readonly mode?: WorldMode;
+  readonly townRevision?: number;
 }
 
 type BaseWorldBot = Omit<WorldBot, "appearance">;
 
-interface BaseWorldSnapshot extends Omit<WorldSnapshot, "bots" | "usage"> {
+interface BaseWorldSnapshot extends Omit<WorldSnapshot, "bots" | "usage" | "mode" | "townRevision"> {
   readonly bots: readonly BaseWorldBot[];
   readonly usage: WorldUsage | null;
 }
@@ -142,7 +196,26 @@ export interface RunningServer {
   readonly stop: () => Promise<void>;
 }
 
+function resolveWorldMode(explicitMode: WorldMode | undefined): WorldMode {
+  if (explicitMode !== undefined) {
+    if (explicitMode !== "classic" && explicitMode !== "organic") {
+      throw new Error(`Invalid mode: expected "classic" or "organic"`);
+    }
+    return explicitMode;
+  }
+  const rawEnv = process.env[WORLD_MODE_ENV_VAR];
+  if (rawEnv === undefined || rawEnv.trim().length === 0) {
+    return "classic";
+  }
+  const normalized = rawEnv.trim();
+  if (normalized === "classic" || normalized === "organic") {
+    return normalized;
+  }
+  throw new Error(`Invalid ${WORLD_MODE_ENV_VAR}: expected "classic" or "organic"`);
+}
+
 function validateOptions(options: StartServerOptions): {
+  readonly mode: WorldMode;
   readonly host: string;
   readonly port: number;
   readonly cacheDir: string | null;
@@ -150,6 +223,9 @@ function validateOptions(options: StartServerOptions): {
   readonly jobsDir: string | null;
   readonly avatarsFile: string;
   readonly townFile: string;
+  readonly personasFile: string;
+  readonly buildLogFile: string;
+  readonly ownershipFile: string;
   readonly configFile: string;
   readonly localConfigFile: string | null;
   readonly reservedFallbackPorts: ReadonlySet<number> | null;
@@ -158,6 +234,7 @@ function validateOptions(options: StartServerOptions): {
   readonly heartbeatMaxAgeMs: number;
   readonly pollMs: number;
 } {
+  const mode = resolveWorldMode(options.mode);
   const host = options.host ?? DEFAULT_SERVER_HOST;
   if (host !== DEFAULT_SERVER_HOST) {
     throw new Error(
@@ -188,13 +265,21 @@ function validateOptions(options: StartServerOptions): {
   }
 
   return {
+    mode,
     host,
     port,
     cacheDir: options.cacheDir ?? null,
     sessionsDir: options.sessionsDir ?? null,
     jobsDir: options.jobsDir ?? null,
-    avatarsFile: options.avatarsFile ?? DEFAULT_AVATARS_FILE,
-    townFile: options.townFile ?? DEFAULT_TOWN_FILE,
+    avatarsFile:
+      options.avatarsFile ??
+      (mode === "organic" ? DEFAULT_ORGANIC_AVATARS_FILE : DEFAULT_AVATARS_FILE),
+    townFile:
+      options.townFile ??
+      (mode === "organic" ? DEFAULT_ORGANIC_TOWN_FILE : DEFAULT_TOWN_FILE),
+    personasFile: options.personasFile ?? DEFAULT_ORGANIC_PERSONAS_FILE,
+    buildLogFile: options.buildLogFile ?? DEFAULT_ORGANIC_BUILD_LOG_FILE,
+    ownershipFile: options.ownershipFile ?? DEFAULT_ORGANIC_OWNERSHIP_FILE,
     configFile: options.configFile ?? DEFAULT_CONFIG_FILE,
     localConfigFile: options.localConfigFile ?? null,
     reservedFallbackPorts,
@@ -280,11 +365,11 @@ function buildAllowedHosts(port: number): ReadonlySet<string> {
   ]);
 }
 
-function getRequestPathname(req: IncomingMessage): string {
+function parseRequestUrl(req: IncomingMessage): URL | null {
   try {
-    return new URL(req.url ?? "/", `http://${DEFAULT_SERVER_HOST}`).pathname;
+    return new URL(req.url ?? "/", `http://${DEFAULT_SERVER_HOST}`);
   } catch {
-    return "";
+    return null;
   }
 }
 
@@ -303,13 +388,14 @@ function isJsonContentType(header: string | undefined): boolean {
   return mediaType === "application/json";
 }
 
-function parseAvatarRouteBotId(
+function parseBotIdRoute(
   pathname: string,
+  prefix: string,
 ): { readonly kind: "ok"; readonly botId: string } | { readonly kind: "invalid" } | null {
-  if (!pathname.startsWith(AVATARS_ROUTE_PREFIX)) {
+  if (!pathname.startsWith(prefix)) {
     return null;
   }
-  const rawSegment = pathname.slice(AVATARS_ROUTE_PREFIX.length);
+  const rawSegment = pathname.slice(prefix.length);
   if (rawSegment.length === 0 || rawSegment.includes("/")) {
     return null;
   }
@@ -377,6 +463,8 @@ function withAppearances(
   baseSnapshot: BaseWorldSnapshot,
   storedAppearances: ReadonlyMap<string, AvatarAppearance>,
   defaultOverrides: ReadonlyMap<string, PartialAvatarAppearance>,
+  mode: WorldMode,
+  townRevision: number,
 ): WorldSnapshot {
   return {
     generatedAt: baseSnapshot.generatedAt,
@@ -390,7 +478,23 @@ function withAppearances(
     })),
     packages: baseSnapshot.packages,
     usage: baseSnapshot.usage,
+    mode,
+    townRevision,
   };
+}
+
+function parseBuildLogLimit(rawLimit: string | null): number | null {
+  if (rawLimit === null) {
+    return MAX_BUILD_LOG_ENTRIES;
+  }
+  if (!/^\d+$/.test(rawLimit)) {
+    return null;
+  }
+  const parsed = Number(rawLimit);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > MAX_BUILD_LOG_ENTRIES) {
+    return null;
+  }
+  return parsed;
 }
 
 function sendJson(
@@ -417,6 +521,10 @@ function sendJson(
 
 function sendMethodNotAllowed(res: ServerResponse, allow: string): void {
   sendJson(res, 405, { error: "Method not allowed" }, false, { Allow: allow });
+}
+
+function sendOrganicOnlyError(res: ServerResponse, headOnly: boolean): void {
+  sendJson(res, 409, { error: "Organic endpoints are only available in organic mode" }, headOnly);
 }
 
 async function readJsonRequestBody(
@@ -605,8 +713,9 @@ function presentRoomTypesForSpec(spec: TownSpec | FreeformTownSpec): ReadonlySet
 /**
  * Starts the local-only Bot World server on `127.0.0.1`, polling the
  * Grok Bot cache every `pollMs`, serving `GET /api/world`,
- * `GET`/`PUT /api/avatars/:botId`, and `GET`/`PUT /api/town`, and optionally
- * serving static UI files with SPA fallback from `staticDir`.
+ * `GET`/`PUT /api/avatars/:botId`, `GET`/`PUT /api/town`,
+ * `GET /api/personas`, `PUT /api/personas/:botId`, and `GET /api/build-log`,
+ * and optionally serving static UI files with SPA fallback from `staticDir`.
  */
 export async function startServer(
   options: StartServerOptions = {},
@@ -638,13 +747,42 @@ export async function startServer(
   const jobsDir = serverOptions.jobsDir ?? resolveJobsDir();
   const staticHandler: StaticFileHandler | null =
     serverOptions.staticDir !== null ? await createStaticFileHandler(serverOptions.staticDir) : null;
+  const defaultTownSpec =
+    serverOptions.mode === "organic" ? BLANK_ORGANIC_TOWN_SPEC : DEFAULT_FREEFORM_TOWN_SPEC;
   const avatarStore = createAvatarStore(serverOptions.avatarsFile, worldConfig.avatars);
-  const townStore = createTownStore(serverOptions.townFile);
+  const townStore =
+    serverOptions.mode === "organic"
+      ? createTownStore(serverOptions.townFile, { defaultSpec: BLANK_ORGANIC_TOWN_SPEC })
+      : createTownStore(serverOptions.townFile);
+  const organicRuntime =
+    serverOptions.mode === "organic"
+      ? {
+          personaStore: createPersonaStore(serverOptions.personasFile),
+          buildLogStore: createBuildLogStore(serverOptions.buildLogFile),
+          ownershipStore: createOwnershipStore(serverOptions.ownershipFile),
+          catalog: buildOrganicCatalog(),
+        }
+      : null;
 
-  // Fail loudly at startup if the persisted avatars file is malformed.
+  // Fail loudly at startup if persisted store files are malformed.
   await avatarStore.readAll();
   // Load the persisted town once at startup so a bad file logs loudly while falling back safely.
   await townStore.load();
+  if (organicRuntime !== null) {
+    await organicRuntime.personaStore.readAll();
+    await organicRuntime.buildLogStore.readAll();
+    await organicRuntime.ownershipStore.readAll();
+  }
+
+  let organicActionQueue: Promise<void> = Promise.resolve();
+  const enqueueOrganicAction = <T>(task: () => Promise<T>): Promise<T> => {
+    const run = organicActionQueue.then(task);
+    organicActionQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
 
   const sliceCache = createFeedSliceCache();
 
@@ -673,7 +811,7 @@ export async function startServer(
   }> => {
     const ids = roster.map((bot) => bot.id);
     const loadedTown = await townStore.load({ migrateWithBotIds: ids });
-    const activeTownSpec = loadedTown.spec ?? DEFAULT_FREEFORM_TOWN_SPEC();
+    const activeTownSpec = loadedTown.spec ?? defaultTownSpec();
     const presentRoomTypes = presentRoomTypesForSpec(activeTownSpec);
     const [activity, usage, liveJobs] = await Promise.all([
       readActivity(cacheDir, ids, sliceCache, worldConfig.privacy),
@@ -819,7 +957,8 @@ export async function startServer(
       return;
     }
 
-    const pathname = getRequestPathname(req);
+    const requestUrl = parseRequestUrl(req);
+    const pathname = requestUrl?.pathname ?? "";
 
     if (pathname === "/api/world") {
       if (req.method !== "GET" && req.method !== "HEAD") {
@@ -831,7 +970,13 @@ export async function startServer(
       sendJson(
         res,
         200,
-        withAppearances(snapshot, storedAppearances, worldConfig.avatars),
+        withAppearances(
+          snapshot,
+          storedAppearances,
+          worldConfig.avatars,
+          serverOptions.mode,
+          townStore.getRevision(),
+        ),
         req.method === "HEAD",
       );
       return;
@@ -865,6 +1010,9 @@ export async function startServer(
           envelope.request.kind === "reset"
             ? await townStore.reset()
             : await townStore.save(envelope.request.spec);
+        if (envelope.request.kind === "reset" && organicRuntime !== null) {
+          await organicRuntime.ownershipStore.reset();
+        }
         await refreshSnapshotNow();
         sendJson(res, 200, { spec: saved, source: "saved", error: null }, false);
       } catch (error) {
@@ -877,7 +1025,300 @@ export async function startServer(
       return;
     }
 
-    const avatarRoute = parseAvatarRouteBotId(pathname);
+    if (pathname === PERSONAS_ROUTE_PATH) {
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        sendMethodNotAllowed(res, "GET, HEAD");
+        return;
+      }
+
+      if (organicRuntime === null) {
+        sendJson(res, 200, {}, req.method === "HEAD");
+        return;
+      }
+
+      const storedPersonas = await organicRuntime.personaStore.readAll();
+      const visiblePersonas: Record<string, BotPersona> = {};
+      const sortedIds = Array.from(storedPersonas.keys())
+        .filter((botId) => !worldConfig.privacy.rosterOnly.has(botId))
+        .sort((a, b) => a.localeCompare(b));
+      for (const botId of sortedIds) {
+        const persona = storedPersonas.get(botId);
+        if (persona !== undefined) {
+          visiblePersonas[botId] = persona;
+        }
+      }
+      sendJson(res, 200, visiblePersonas, req.method === "HEAD");
+      return;
+    }
+
+    const personaRoute = parseBotIdRoute(pathname, PERSONAS_ROUTE_PREFIX);
+    if (personaRoute !== null) {
+      if (organicRuntime === null) {
+        sendOrganicOnlyError(res, req.method === "HEAD");
+        return;
+      }
+
+      if (personaRoute.kind === "invalid") {
+        sendJson(res, 400, { error: "Invalid bot id" }, req.method === "HEAD");
+        return;
+      }
+
+      if (req.method !== "PUT") {
+        sendMethodNotAllowed(res, "PUT");
+        return;
+      }
+
+      if (!hasLoadedRoster) {
+        sendJson(res, 503, { error: "Roster unavailable" }, false);
+        return;
+      }
+
+      const rosterBot = snapshot.bots.find((bot) => bot.id === personaRoute.botId);
+      if (rosterBot === undefined) {
+        sendJson(res, 404, { error: "Unknown bot id" }, false);
+        return;
+      }
+
+      if (rosterBot.rosterOnly) {
+        sendJson(res, 403, { error: "Roster-only bots cannot set a persona" }, false);
+        return;
+      }
+
+      const bodyResult = await readJsonRequestBody(req, res, MAX_PERSONA_BODY_BYTES);
+      if (!bodyResult.ok) {
+        return;
+      }
+
+      let validatedPersonaInput: ReturnType<typeof parsePersonaInput>;
+      try {
+        validatedPersonaInput = parsePersonaInput(bodyResult.value, "persona");
+      } catch (error) {
+        if (error instanceof PersonaValidationError) {
+          sendJson(res, 400, { error: error.message }, false);
+          return;
+        }
+        throw error;
+      }
+
+      const savedPersona = await organicRuntime.personaStore.set(
+        personaRoute.botId,
+        validatedPersonaInput,
+      );
+      sendJson(res, 200, savedPersona, false);
+      return;
+    }
+
+    if (pathname === BUILD_LOG_ROUTE_PATH) {
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        sendMethodNotAllowed(res, "GET, HEAD");
+        return;
+      }
+
+      const limit = parseBuildLogLimit(requestUrl?.searchParams.get("limit") ?? null);
+      if (limit === null) {
+        sendJson(res, 400, { error: "Invalid limit parameter" }, req.method === "HEAD");
+        return;
+      }
+
+      if (organicRuntime === null) {
+        sendJson(res, 200, [], req.method === "HEAD");
+        return;
+      }
+
+      const allEntries = await organicRuntime.buildLogStore.readAll();
+      const visibleEntries = allEntries.filter(
+        (entry) => !worldConfig.privacy.rosterOnly.has(entry.botId),
+      );
+      const boundedEntries =
+        visibleEntries.length > limit
+          ? visibleEntries.slice(visibleEntries.length - limit)
+          : visibleEntries;
+      sendJson(res, 200, boundedEntries, req.method === "HEAD");
+      return;
+    }
+
+    if (pathname === ORGANIC_CATALOG_ROUTE_PATH) {
+      if (organicRuntime === null) {
+        sendOrganicOnlyError(res, req.method === "HEAD");
+        return;
+      }
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        sendMethodNotAllowed(res, "GET, HEAD");
+        return;
+      }
+      sendJson(res, 200, organicRuntime.catalog, req.method === "HEAD");
+      return;
+    }
+
+    if (pathname === ORGANIC_SUMMARY_ROUTE_PATH) {
+      if (organicRuntime === null) {
+        sendOrganicOnlyError(res, req.method === "HEAD");
+        return;
+      }
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        sendMethodNotAllowed(res, "GET, HEAD");
+        return;
+      }
+      const rawLimit = requestUrl?.searchParams.get("limit") ?? null;
+      const recentLogLimit =
+        rawLimit === null ? DEFAULT_SUMMARY_BUILD_LOG_LIMIT : parseBuildLogLimit(rawLimit);
+      if (recentLogLimit === null) {
+        sendJson(res, 400, { error: "Invalid limit parameter" }, req.method === "HEAD");
+        return;
+      }
+
+      const [loadedTown, ownership, personas, buildLog] = await Promise.all([
+        townStore.load(),
+        organicRuntime.ownershipStore.readAll(),
+        organicRuntime.personaStore.readAll(),
+        organicRuntime.buildLogStore.readAll(),
+      ]);
+      const activeSpec = loadedTown.spec ?? BLANK_ORGANIC_TOWN_SPEC();
+      sendJson(
+        res,
+        200,
+        buildOrganicSummary({
+          spec: activeSpec,
+          townSource: loadedTown.source,
+          revision: townStore.getRevision(),
+          ownership,
+          bots: snapshot.bots,
+          personas,
+          buildLog,
+          rosterOnlyIds: worldConfig.privacy.rosterOnly,
+          recentLogLimit,
+        }),
+        req.method === "HEAD",
+      );
+      return;
+    }
+
+    if (pathname === ORGANIC_ACTIONS_ROUTE_PATH) {
+      if (organicRuntime === null) {
+        sendOrganicOnlyError(res, false);
+        return;
+      }
+      if (req.method !== "POST") {
+        sendMethodNotAllowed(res, "POST");
+        return;
+      }
+      if (!hasLoadedRoster) {
+        sendJson(res, 503, { error: "Roster unavailable" }, false);
+        return;
+      }
+
+      const bodyResult = await readJsonRequestBody(req, res, MAX_ORGANIC_ACTIONS_BODY_BYTES);
+      if (!bodyResult.ok) {
+        return;
+      }
+
+      let parsedRequest: ReturnType<typeof parseOrganicActionsRequest>;
+      try {
+        parsedRequest = parseOrganicActionsRequest(bodyResult.value);
+      } catch (error) {
+        if (error instanceof OrganicActionRequestError) {
+          sendJson(res, 400, { error: error.message }, false);
+          return;
+        }
+        throw error;
+      }
+
+      const { ownershipStore, personaStore, buildLogStore } = organicRuntime;
+      const outcome = await enqueueOrganicAction(async () => {
+        const loadedTown = await townStore.load();
+        if (loadedTown.error !== null) {
+          return {
+            statusCode: 409,
+            body: { error: "Cannot apply organic actions while town file has a load error" },
+          } as const;
+        }
+        const currentSpec = loadedTown.spec ?? BLANK_ORGANIC_TOWN_SPEC();
+        const currentOwnership = await ownershipStore.readAll();
+
+        let applied: ReturnType<typeof applyOrganicActionsBatch>;
+        try {
+          applied = applyOrganicActionsBatch({
+            request: parsedRequest,
+            currentSpec,
+            currentOwnership,
+            rosterBots: snapshot.bots,
+          });
+        } catch (error) {
+          if (error instanceof OrganicBotAccessError) {
+            return { statusCode: error.statusCode, body: { error: error.message } } as const;
+          }
+          if (error instanceof OrganicOwnershipConflictError) {
+            return {
+              statusCode: 409,
+              body: {
+                error: error.message,
+                ownerBotId: error.ownerBotId,
+                ownerName: error.ownerName,
+              },
+            } as const;
+          }
+          if (error instanceof TownSpecValidationError) {
+            return {
+              statusCode: 422,
+              body: {
+                error: formatTownValidationError(error, error.message),
+                code: error.code ?? null,
+                detail: error.message,
+              },
+            } as const;
+          }
+          throw error;
+        }
+
+        const timestamp = Date.now();
+        if (applied.townChanged) {
+          await townStore.save(applied.validatedSpec);
+          await ownershipStore.save(applied.nextOwnership);
+        }
+        const savedPersona =
+          parsedRequest.persona !== undefined
+            ? await personaStore.set(parsedRequest.botId, parsedRequest.persona, timestamp)
+            : undefined;
+        const savedAvatar =
+          parsedRequest.avatar !== undefined
+            ? await avatarStore.set(parsedRequest.botId, parsedRequest.avatar)
+            : undefined;
+        const revision = townStore.getRevision();
+        const buildLogEntry = await buildLogStore.append({
+          id: randomUUID(),
+          timestamp,
+          botId: parsedRequest.botId,
+          action: applied.actionKind,
+          summary: applied.actionSummary,
+          reason: parsedRequest.reason,
+          revision,
+        });
+        if (applied.townChanged) {
+          await refreshSnapshotNow();
+        }
+        return {
+          statusCode: 200,
+          body: {
+            ok: true,
+            revision,
+            dimensions: {
+              cols: applied.validatedSpec.cols,
+              rows: applied.validatedSpec.rows,
+            },
+            createdItemIds: applied.createdItemIds,
+            createdRegionIds: applied.createdRegionIds,
+            buildLogEntry,
+            ...(savedPersona !== undefined ? { persona: savedPersona } : {}),
+            ...(savedAvatar !== undefined ? { avatar: savedAvatar } : {}),
+          },
+        } as const;
+      });
+
+      sendJson(res, outcome.statusCode, outcome.body, false);
+      return;
+    }
+
+    const avatarRoute = parseBotIdRoute(pathname, AVATARS_ROUTE_PREFIX);
     if (avatarRoute !== null) {
       if (avatarRoute.kind === "invalid") {
         sendJson(res, 400, { error: "Invalid bot id" }, req.method === "HEAD");
@@ -1025,6 +1466,7 @@ export async function startServer(
 }
 
 function parseCliArgs(argv: readonly string[]): StartServerOptions {
+  let mode: WorldMode | undefined;
   let port: number | undefined;
   let staticDir: string | undefined;
   let configFile: string | undefined;
@@ -1034,7 +1476,9 @@ function parseCliArgs(argv: readonly string[]): StartServerOptions {
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === "--static") {
+    if (arg === "--organic") {
+      mode = "organic";
+    } else if (arg === "--static") {
       const value = argv[i + 1];
       if (value === undefined || value.trim().length === 0) {
         throw new Error("Missing value for --static");
@@ -1077,6 +1521,7 @@ function parseCliArgs(argv: readonly string[]): StartServerOptions {
   }
 
   return {
+    ...(mode !== undefined ? { mode } : {}),
     ...(port !== undefined ? { port } : {}),
     ...(staticDir !== undefined ? { staticDir } : {}),
     ...(configFile !== undefined ? { configFile } : {}),

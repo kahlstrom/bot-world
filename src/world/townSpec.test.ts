@@ -2180,15 +2180,15 @@ describe("Schema 4 optional floor looks, wall styles, wall palettes, and live-to
     expect(reserialized).toBe(rawText);
 
     expect(summarizeCompiledTown(validatedLive)).toEqual({
-      specSha: "e45c8ece716fc98c3e518054753aeadaddc18ee9ab726169f6ed374312ac1c2f",
+      specSha: "8419c357729800b7a4ca273f1728843dbdbd58f633c651ae403958c037a143ef",
       slotsCount: 148,
-      slotsSha: "4d531df1906888a4dfb58e6c4e11a28aa2b187990260bf875292282cce7e7c30",
+      slotsSha: "1fe2a878f80a2dace43a50245c1743b514dff4018fabbd616b217fb4d1c2896b",
       wallSegmentsCount: 299,
       wallSegmentsSha: "b585996ada15bd2b1eb737049d92b9ef4671aa5b47f81150b37048856952b324",
       doorsCount: 191,
       doorsSha: "c83c76c717acbcd8c4e0d2a38a6f8169f7283e4c658d224750835e7345ebc82d",
       furnitureCount: 210,
-      furnitureSha: "527dc16e7192d366bfaa99c217d983b51acd2f259c6280806d0c465db8956fd7",
+      furnitureSha: "73014ecca641a2464cd8cdb565cd2ca620c9166104229b0d42d32386c725fc45",
       regionsCount: 28,
       regionsSha: "cc5861db664d6604e440afbf9826b9e7d6b861f0fd68f6695687728a873955e7",
       walkableCount: 3813,

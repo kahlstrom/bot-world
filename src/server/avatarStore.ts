@@ -17,6 +17,11 @@ export const DEFAULT_AVATARS_FILE = resolve(
   fileURLToPath(new URL("../../data/avatars.json", import.meta.url)),
 );
 
+/** Default organic-mode persistence path (`data/organic-avatars.json` in the project root, gitignored). */
+export const DEFAULT_ORGANIC_AVATARS_FILE = resolve(
+  fileURLToPath(new URL("../../data/organic-avatars.json", import.meta.url)),
+);
+
 interface AvatarStore {
   readonly filePath: string;
   readonly readAll: () => Promise<ReadonlyMap<string, AvatarAppearance>>;

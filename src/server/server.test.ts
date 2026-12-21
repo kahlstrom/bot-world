@@ -24,18 +24,24 @@ import {
 import { computePackages, computeStates } from "../state/model.ts";
 import { expandTown, placeRoom, removeRoom } from "../world/townEdits.ts";
 import {
+  BLANK_ORGANIC_TOWN_SPEC,
   DEFAULT_TOWN_SPEC,
   migrateTownSpecToFreeform,
   validateFreeformTownSpec,
+  type FreeformTownSpec,
   type TownSpec,
 } from "../world/townSpec.ts";
+import { DEFAULT_AVATARS_FILE, DEFAULT_ORGANIC_AVATARS_FILE } from "./avatarStore.ts";
+import { DEFAULT_ORGANIC_BUILD_LOG_FILE } from "./buildLogStore.ts";
 import { ConfigValidationError } from "./config.ts";
+import { DEFAULT_ORGANIC_PERSONAS_FILE } from "./personaStore.ts";
 import {
   DEFAULT_FALLBACK_PREFERRED_PORT,
   startServer,
   type RunningServer,
   type WorldSnapshot,
 } from "./server.ts";
+import { DEFAULT_ORGANIC_TOWN_FILE, DEFAULT_TOWN_FILE } from "./townStore.ts";
 
 vi.mock("../feed/usage.ts", { spy: true });
 
@@ -83,7 +89,9 @@ const ALLOWED_TOP_LEVEL_KEYS = [
   "error",
   "feedStale",
   "generatedAt",
+  "mode",
   "packages",
+  "townRevision",
   "usage",
 ] as const;
 const ALLOWED_USAGE_KEYS = ["nextResetMs", "percentUsed"] as const;
@@ -168,6 +176,10 @@ async function startTrackedServer(
   const jobsDir = options?.jobsDir ?? join(await makeTempDir(), "jobs");
   const avatarsFile = options?.avatarsFile ?? join(await makeTempDir(), "avatars.json");
   const townFile = options?.townFile ?? join(await makeTempDir(), "town.json");
+  const personasFile = options?.personasFile ?? join(await makeTempDir(), "organic-personas.json");
+  const buildLogFile = options?.buildLogFile ?? join(await makeTempDir(), "organic-build-log.json");
+  const ownershipFile =
+    options?.ownershipFile ?? join(await makeTempDir(), "organic-ownership.json");
   const configFile = options?.configFile ?? join(await makeTempDir(), "bot-world.config.json");
   const localConfigFile =
     options?.localConfigFile ?? join(await makeTempDir(), "bot-world.local.json");
@@ -176,6 +188,9 @@ async function startTrackedServer(
     jobsDir,
     avatarsFile,
     townFile,
+    personasFile,
+    buildLogFile,
+    ownershipFile,
     configFile,
     localConfigFile,
   });
@@ -3649,9 +3664,682 @@ describe("startServer", () => {
 
     const world = await fetchWorld(server.url);
     expect(world.status).toBe(200);
+    expect(world.body.mode).toBe("classic");
+    expect(world.body.townRevision).toBe(0);
     expect(world.body.bots.find((bot) => bot.id === "bot-env")).toMatchObject({
       state: "working",
       since: jobStartedAt,
+    });
+  });
+
+  it("serves organic mode with a blank 24x24 grass start, resets to blank grass, bumps townRevision, and stays isolated from classic files", async () => {
+    const cacheDir = await makeTempDir();
+    const sessionsDir = await makeTempDir();
+    const dataDir = await makeTempDir();
+    const classicTownFile = join(dataDir, "town.json");
+    const classicAvatarsFile = join(dataDir, "avatars.json");
+    const organicTownFile = join(dataDir, "organic-town.json");
+    const organicAvatarsFile = join(dataDir, "organic-avatars.json");
+    const organicPersonasFile = join(dataDir, "organic-personas.json");
+    const organicBuildLogFile = join(dataDir, "organic-build-log.json");
+    const now = Date.now();
+
+    // Seed classic files with distinct sentinel/corrupt data that organic mode must never read or overwrite.
+    const classicTownContent = '{"schemaVersion": 99, "spec": "CLASSIC_ONLY_SENTINEL"}\n';
+    const classicAvatarsContent = '{"bot-org": "CORRUPT_CLASSIC_AVATAR_SENTINEL"}\n';
+    await writeFile(classicTownFile, classicTownContent, "utf8");
+    await writeFile(classicAvatarsFile, classicAvatarsContent, "utf8");
+
+    expect(DEFAULT_ORGANIC_TOWN_FILE).not.toBe(DEFAULT_TOWN_FILE);
+    expect(DEFAULT_ORGANIC_AVATARS_FILE).not.toBe(DEFAULT_AVATARS_FILE);
+    expect(DEFAULT_ORGANIC_PERSONAS_FILE).toMatch(/organic-personas\.json$/);
+    expect(DEFAULT_ORGANIC_BUILD_LOG_FILE).toMatch(/organic-build-log\.json$/);
+
+    await writeHeartbeat(sessionsDir, now);
+    await writeSlice(cacheDir, "sand.client.slice.account.acct-org.roster.last-roster", {
+      schemaVersion: 4,
+      value: {
+        rows: [{ id: "bot-org", name: "OrganicBot", lastActivityAt: now - 10_000 }],
+      },
+    });
+    // Seed 12 outbound messages that would trigger a cafe visit on the classic default town,
+    // confirming the blank organic town has no cafe items and triggers no phantom activity.
+    const outboundEntries: { kind: "message"; role: "assistant"; timestampMs: number }[] = [];
+    for (let index = 0; index < 12; index += 1) {
+      outboundEntries.push({
+        kind: "message",
+        role: "assistant",
+        timestampMs: now - (12 - index) * 5_000,
+      });
+    }
+    await writeSlice(cacheDir, "sand.client.slice.account.acct-org.transcript.replicas.bot-org", {
+      schemaVersion: 1,
+      value: {
+        entries: outboundEntries,
+      },
+    });
+
+    const server = await startTrackedServer({
+      mode: "organic",
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      townFile: organicTownFile,
+      avatarsFile: organicAvatarsFile,
+      personasFile: organicPersonasFile,
+      buildLogFile: organicBuildLogFile,
+      pollMs: 5000,
+    });
+
+    const expectedBlank = BLANK_ORGANIC_TOWN_SPEC();
+    expect(expectedBlank).toEqual({
+      cols: 24,
+      rows: 24,
+      floors: [],
+      wallEdges: [],
+      doors: [],
+      items: [],
+    });
+
+    const initialTownRes = await fetch(`${server.url}/api/town`);
+    expect(initialTownRes.status).toBe(200);
+    expect(await initialTownRes.json()).toEqual({
+      spec: expectedBlank,
+      source: "default",
+      error: null,
+    });
+    await expect(readFile(organicTownFile, "utf8")).rejects.toThrow();
+
+    const initialWorld = await fetchWorld(server.url);
+    expect(initialWorld.status).toBe(200);
+    expect(Object.keys(initialWorld.body).sort()).toEqual([...ALLOWED_TOP_LEVEL_KEYS]);
+    expect(initialWorld.body.mode).toBe("organic");
+    expect(initialWorld.body.townRevision).toBe(0);
+    expect(initialWorld.body.bots[0]?.activity).toBeNull();
+    expect(initialWorld.body.bots[0]?.appearance).toEqual(defaultAppearanceForBotId("bot-org"));
+
+    // Editing avatar and town in organic mode writes only organic-* files and bumps townRevision.
+    const customAppearance: AvatarAppearance = {
+      race: "dark-elf",
+      sex: "female",
+      height: "tall",
+      build: "slim",
+      hair: "silver",
+      skin: "pale",
+      clothing: "violet",
+    };
+    const putAvatar = await fetch(`${server.url}/api/avatars/bot-org`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(customAppearance),
+    });
+    expect(putAvatar.status).toBe(200);
+
+    const editedOrganicSpec: FreeformTownSpec = {
+      ...expectedBlank,
+      items: [
+        {
+          id: "tree-org-1",
+          kind: "tree",
+          origin: { x: 6, y: 7 },
+          footprint: { width: 1, height: 1 },
+          facing: "south",
+        },
+      ],
+    };
+    const putTown = await fetch(`${server.url}/api/town`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ spec: editedOrganicSpec }),
+    });
+    expect(putTown.status).toBe(200);
+    expect(await putTown.json()).toEqual({
+      spec: editedOrganicSpec,
+      source: "saved",
+      error: null,
+    });
+    expect((await fetchWorld(server.url)).body.townRevision).toBe(1);
+
+    // PUT /api/town { reset: true } resets organic town back to blank 24x24 grass and bumps townRevision.
+    const resetTown = await fetch(`${server.url}/api/town`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reset: true }),
+    });
+    expect(resetTown.status).toBe(200);
+    expect(await resetTown.json()).toEqual({
+      spec: expectedBlank,
+      source: "saved",
+      error: null,
+    });
+    expect((await fetchWorld(server.url)).body.townRevision).toBe(2);
+
+    const afterResetTown = await fetch(`${server.url}/api/town`);
+    expect(await afterResetTown.json()).toEqual({
+      spec: expectedBlank,
+      source: "saved",
+      error: null,
+    });
+
+    // Classic files were never read or modified.
+    expect(await readFile(classicTownFile, "utf8")).toBe(classicTownContent);
+    expect(await readFile(classicAvatarsFile, "utf8")).toBe(classicAvatarsContent);
+    expect(JSON.parse(await readFile(organicAvatarsFile, "utf8"))).toEqual({
+      "bot-org": customAppearance,
+    });
+    expect(JSON.parse(await readFile(organicTownFile, "utf8"))).toEqual({
+      schemaVersion: 4,
+      spec: expectedBlank,
+    });
+  });
+
+  it("validates and atomically persists personas via GET /api/personas and PUT /api/personas/:botId while rejecting unknown and roster-only bots", async () => {
+    const cacheDir = await makeTempDir();
+    const sessionsDir = await makeTempDir();
+    const storeDir = await makeTempDir();
+    const personasFile = join(storeDir, "organic-personas.json");
+    const privateBotId = "bot-notebook-synth";
+    const configFile = await writeTempConfig({ privacy: { rosterOnly: [privateBotId] } });
+    const now = Date.now();
+    const bioSentinel = "PERSONA_BIO_NEVER_IN_WORLD_SENTINEL_7331";
+
+    await writeHeartbeat(sessionsDir, now);
+    await writeSlice(cacheDir, "sand.client.slice.account.acct-p.roster.last-roster", {
+      schemaVersion: 4,
+      value: {
+        rows: [
+          { id: "bot-alpha", name: "Alpha", lastActivityAt: now - 5_000 },
+          { id: privateBotId, name: "Notebook", lastActivityAt: now - 10_000 },
+        ],
+      },
+    });
+
+    const server1 = await startTrackedServer({
+      mode: "organic",
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      personasFile,
+      configFile,
+      pollMs: 5000,
+    });
+
+    // Missing personas file returns {} quietly.
+    const emptyGet = await fetch(`${server1.url}/api/personas`);
+    expect(emptyGet.status).toBe(200);
+    expect(emptyGet.headers.get("cache-control")).toBe("no-store");
+    expect(await emptyGet.json()).toEqual({});
+
+    const headPersonas = await fetch(`${server1.url}/api/personas`, { method: "HEAD" });
+    expect(headPersonas.status).toBe(200);
+    expect(await headPersonas.text()).toBe("");
+
+    // Valid PUT persists atomically with { title, bio, criteria, updatedAt }.
+    const putOk = await fetch(`${server1.url}/api/personas/bot-alpha`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Garden Keeper",
+        bio: bioSentinel,
+        criteria: "Keep paths sunny and surrounded by trees.",
+      }),
+    });
+    expect(putOk.status).toBe(200);
+    const savedPersona: unknown = await putOk.json();
+    expect(savedPersona).toEqual({
+      title: "Garden Keeper",
+      bio: bioSentinel,
+      criteria: "Keep paths sunny and surrounded by trees.",
+      updatedAt: expect.any(Number),
+    });
+
+    const afterPutGet = await fetch(`${server1.url}/api/personas`);
+    expect(afterPutGet.status).toBe(200);
+    expect(await afterPutGet.json()).toEqual({ "bot-alpha": savedPersona });
+
+    // Persona bio/title/criteria never leak into /api/world.
+    const worldRes = await fetchWorld(server1.url);
+    expect(worldRes.rawText).not.toContain(bioSentinel);
+    expect(findLeakedText(worldRes.body, FORBIDDEN_KEYS, bioSentinel)).toEqual([]);
+
+    // Reject unknown bot id (404) and roster-only bot id (403).
+    const unknownPut = await fetch(`${server1.url}/api/personas/not-on-roster`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Ghost",
+        bio: "Not here",
+        criteria: "None",
+      }),
+    });
+    expect(unknownPut.status).toBe(404);
+    expect(await unknownPut.json()).toEqual({ error: "Unknown bot id" });
+
+    const privatePut = await fetch(`${server1.url}/api/personas/${privateBotId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Private",
+        bio: "Should be blocked",
+        criteria: "Never",
+      }),
+    });
+    expect(privatePut.status).toBe(403);
+    expect(await privatePut.json()).toEqual({
+      error: "Roster-only bots cannot set a persona",
+    });
+
+    // Reject bad Content-Type, malformed JSON, invalid fields, oversized body, bad methods, bad host, bad encoding.
+    const badCt = await fetch(`${server1.url}/api/personas/bot-alpha`, {
+      method: "PUT",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({ title: "A", bio: "B", criteria: "C" }),
+    });
+    expect(badCt.status).toBe(400);
+
+    const badJson = await fetch(`${server1.url}/api/personas/bot-alpha`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: "{bad",
+    });
+    expect(badJson.status).toBe(400);
+
+    const missingField = await fetch(`${server1.url}/api/personas/bot-alpha`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Only Title" }),
+    });
+    expect(missingField.status).toBe(400);
+
+    const extraField = await fetch(`${server1.url}/api/personas/bot-alpha`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "A", bio: "B", criteria: "C", text: "nope" }),
+    });
+    expect(extraField.status).toBe(400);
+
+    const oversized = await fetch(`${server1.url}/api/personas/bot-alpha`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "A", bio: "x".repeat(17 * 1024), criteria: "C" }),
+    });
+    expect(oversized.status).toBe(413);
+
+    const badMethodCollection = await fetch(`${server1.url}/api/personas`, { method: "POST" });
+    expect(badMethodCollection.status).toBe(405);
+    expect(badMethodCollection.headers.get("allow")).toBe("GET, HEAD");
+
+    const badMethodItem = await fetch(`${server1.url}/api/personas/bot-alpha`, { method: "GET" });
+    expect(badMethodItem.status).toBe(405);
+    expect(badMethodItem.headers.get("allow")).toBe("PUT");
+
+    const badEncoding = await fetch(`${server1.url}/api/personas/%E0%A4%A`, { method: "PUT" });
+    expect(badEncoding.status).toBe(400);
+
+    const evilHost = await requestWithHost(
+      server1.port,
+      "/api/personas",
+      `evil.example:${server1.port}`,
+    );
+    expect(evilHost.status).toBe(403);
+
+    // Persists across restarts and omits any rosterOnly entry if present on disk.
+    await server1.stop();
+    const diskWithPrivate = {
+      ...JSON.parse(await readFile(personasFile, "utf8")),
+      [privateBotId]: {
+        title: "Hidden",
+        bio: "Must never appear",
+        criteria: "Hidden",
+        updatedAt: now,
+      },
+    };
+    await writeFile(personasFile, `${JSON.stringify(diskWithPrivate, null, 2)}\n`, "utf8");
+
+    const server2 = await startTrackedServer({
+      mode: "organic",
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      personasFile,
+      configFile,
+      pollMs: 5000,
+    });
+    const afterRestartGet = await fetch(`${server2.url}/api/personas`);
+    expect(afterRestartGet.status).toBe(200);
+    expect(await afterRestartGet.json()).toEqual({ "bot-alpha": savedPersona });
+
+    // Before roster loads, PUT /api/personas/:botId returns 503 Roster unavailable and does not touch disk.
+    const emptyCacheDir = await makeTempDir();
+    const untouchedPersonasFile = join(await makeTempDir(), "organic-personas.json");
+    const noRosterServer = await startTrackedServer({
+      mode: "organic",
+      port: 0,
+      cacheDir: emptyCacheDir,
+      sessionsDir,
+      personasFile: untouchedPersonasFile,
+      pollMs: 5000,
+    });
+    const unavailRes = await fetch(`${noRosterServer.url}/api/personas/bot-alpha`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "A", bio: "B", criteria: "C" }),
+    });
+    expect(unavailRes.status).toBe(503);
+    expect(await unavailRes.json()).toEqual({ error: "Roster unavailable" });
+    await expect(readFile(untouchedPersonasFile, "utf8")).rejects.toThrow();
+  });
+
+  it("serves GET /api/build-log from organic-build-log.json (or [] when missing), supports limit, and filters roster-only bots", async () => {
+    const cacheDir = await makeTempDir();
+    const sessionsDir = await makeTempDir();
+    const storeDir = await makeTempDir();
+    const buildLogFile = join(storeDir, "organic-build-log.json");
+    const privateBotId = "bot-notebook-log";
+    const configFile = await writeTempConfig({ privacy: { rosterOnly: [privateBotId] } });
+    const now = Date.now();
+
+    await writeHeartbeat(sessionsDir, now);
+    await writeSlice(cacheDir, "sand.client.slice.account.acct-log.roster.last-roster", {
+      schemaVersion: 4,
+      value: {
+        rows: [
+          { id: "bot-alpha", name: "Alpha", lastActivityAt: now - 5_000 },
+          { id: privateBotId, name: "Notebook", lastActivityAt: now - 10_000 },
+        ],
+      },
+    });
+
+    const server = await startTrackedServer({
+      mode: "organic",
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      buildLogFile,
+      configFile,
+      pollMs: 5000,
+    });
+
+    // Missing build log returns [].
+    const emptyRes = await fetch(`${server.url}/api/build-log`);
+    expect(emptyRes.status).toBe(200);
+    expect(emptyRes.headers.get("cache-control")).toBe("no-store");
+    expect(await emptyRes.json()).toEqual([]);
+
+    const entries = [
+      {
+        id: "log-1",
+        timestamp: now - 30_000,
+        botId: "bot-alpha",
+        action: "paint-floor",
+        summary: "Painted a stone square",
+        revision: 1,
+      },
+      {
+        id: "log-private",
+        timestamp: now - 20_000,
+        botId: privateBotId,
+        action: "place-item",
+        summary: "Must be filtered out",
+        revision: 2,
+      },
+      {
+        id: "log-2",
+        timestamp: now - 10_000,
+        botId: "bot-alpha",
+        action: "place-item",
+        summary: "Planted a tree",
+        reason: "Shade near the plaza",
+        revision: 3,
+      },
+    ];
+    await writeFile(buildLogFile, `${JSON.stringify(entries, null, 2)}\n`, "utf8");
+
+    const populatedRes = await fetch(`${server.url}/api/build-log`);
+    expect(populatedRes.status).toBe(200);
+    expect(await populatedRes.json()).toEqual([entries[0], entries[2]]);
+
+    const limitedRes = await fetch(`${server.url}/api/build-log?limit=1`);
+    expect(limitedRes.status).toBe(200);
+    expect(await limitedRes.json()).toEqual([entries[2]]);
+
+    const badLimit = await fetch(`${server.url}/api/build-log?limit=0`);
+    expect(badLimit.status).toBe(400);
+
+    const badMethod = await fetch(`${server.url}/api/build-log`, { method: "POST" });
+    expect(badMethod.status).toBe(405);
+    expect(badMethod.headers.get("allow")).toBe("GET, HEAD");
+
+    const evilHost = await requestWithHost(
+      server.port,
+      "/api/build-log",
+      `evil.example:${server.port}`,
+    );
+    expect(evilHost.status).toBe(403);
+
+    // Corrupt build-log file fails startup loudly in organic mode.
+    const corruptBuildLogFile = join(storeDir, "corrupt-build-log.json");
+    await writeFile(corruptBuildLogFile, "{bad-json", "utf8");
+    await expect(
+      startTrackedServer({
+        mode: "organic",
+        port: 0,
+        cacheDir,
+        sessionsDir,
+        buildLogFile: corruptBuildLogFile,
+        configFile,
+        pollMs: 5000,
+      }),
+    ).rejects.toThrow(/malformed JSON/i);
+  });
+
+  it("isolates classic mode from organic-personas.json and organic-build-log.json: never reads, writes, or creates them", async () => {
+    const cacheDir = await makeTempDir();
+    const sessionsDir = await makeTempDir();
+    const storeDir = await makeTempDir();
+    const personasFile = join(storeDir, "organic-personas.json");
+    const buildLogFile = join(storeDir, "organic-build-log.json");
+    const ownershipFile = join(storeDir, "organic-ownership.json");
+    const now = Date.now();
+
+    await writeHeartbeat(sessionsDir, now);
+    await writeSlice(cacheDir, "sand.client.slice.account.acct-classic-iso.roster.last-roster", {
+      schemaVersion: 4,
+      value: {
+        rows: [{ id: "bot-alpha", name: "Alpha", lastActivityAt: now - 5_000 }],
+      },
+    });
+
+    // 1. Existing populated organic files are never leaked or mutated in classic mode.
+    const seededPersonasRaw = `${JSON.stringify(
+      {
+        "bot-alpha": {
+          title: "Organic Architect",
+          bio: "ORGANIC_PERSONA_SENTINEL_MUST_NOT_LEAK",
+          criteria: "Organic only",
+          updatedAt: now - 1_000,
+        },
+      },
+      null,
+      2,
+    )}\n`;
+    const seededBuildLogRaw = `${JSON.stringify(
+      [
+        {
+          id: "org-log-1",
+          timestamp: now - 1_000,
+          botId: "bot-alpha",
+          action: "place-item",
+          summary: "ORGANIC_LOG_SENTINEL_MUST_NOT_LEAK",
+          revision: 1,
+        },
+      ],
+      null,
+      2,
+    )}\n`;
+    const seededOwnershipRaw = `${JSON.stringify(
+      {
+        schemaVersion: 1,
+        tiles: { "2,2": "bot-alpha" },
+        items: {},
+        regions: {},
+      },
+      null,
+      2,
+    )}\n`;
+    await writeFile(personasFile, seededPersonasRaw, "utf8");
+    await writeFile(buildLogFile, seededBuildLogRaw, "utf8");
+    await writeFile(ownershipFile, seededOwnershipRaw, "utf8");
+
+    const classicServer = await startTrackedServer({
+      mode: "classic",
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      personasFile,
+      buildLogFile,
+      ownershipFile,
+      pollMs: 5000,
+    });
+
+    const getPersonas = await fetch(`${classicServer.url}/api/personas`);
+    expect(getPersonas.status).toBe(200);
+    expect(getPersonas.headers.get("cache-control")).toBe("no-store");
+    expect(await getPersonas.json()).toEqual({});
+
+    const getBuildLog = await fetch(`${classicServer.url}/api/build-log`);
+    expect(getBuildLog.status).toBe(200);
+    expect(getBuildLog.headers.get("cache-control")).toBe("no-store");
+    expect(await getBuildLog.json()).toEqual([]);
+
+    const putPersona = await fetch(`${classicServer.url}/api/personas/bot-alpha`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Mutated",
+        bio: "Should be rejected with 409",
+        criteria: "Never written",
+      }),
+    });
+    expect(putPersona.status).toBe(409);
+    expect(await putPersona.json()).toEqual({
+      error: "Organic endpoints are only available in organic mode",
+    });
+
+    const resetClassicTown = await fetch(`${classicServer.url}/api/town`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reset: true }),
+    });
+    expect(resetClassicTown.status).toBe(200);
+
+    expect(await readFile(personasFile, "utf8")).toBe(seededPersonasRaw);
+    expect(await readFile(buildLogFile, "utf8")).toBe(seededBuildLogRaw);
+    expect(await readFile(ownershipFile, "utf8")).toBe(seededOwnershipRaw);
+
+    // 2. Corrupt organic files do not affect classic startup or requests (proving classic never reads them).
+    const corruptDir = await makeTempDir();
+    const corruptPersonasFile = join(corruptDir, "organic-personas.json");
+    const corruptBuildLogFile = join(corruptDir, "organic-build-log.json");
+    const corruptOwnershipFile = join(corruptDir, "organic-ownership.json");
+    await writeFile(corruptPersonasFile, "{corrupt-personas", "utf8");
+    await writeFile(corruptBuildLogFile, "{corrupt-log", "utf8");
+    await writeFile(corruptOwnershipFile, "{corrupt-ownership", "utf8");
+
+    const classicWithCorruptOrganic = await startTrackedServer({
+      mode: "classic",
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      personasFile: corruptPersonasFile,
+      buildLogFile: corruptBuildLogFile,
+      ownershipFile: corruptOwnershipFile,
+      pollMs: 5000,
+    });
+    expect(await (await fetch(`${classicWithCorruptOrganic.url}/api/personas`)).json()).toEqual({});
+    expect(await (await fetch(`${classicWithCorruptOrganic.url}/api/build-log`)).json()).toEqual(
+      [],
+    );
+    expect(
+      (
+        await fetch(`${classicWithCorruptOrganic.url}/api/personas/bot-alpha`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: "A", bio: "B", criteria: "C" }),
+        })
+      ).status,
+    ).toBe(409);
+
+    // 3. Missing organic files are never created by classic mode.
+    const emptyDir = await makeTempDir();
+    const missingPersonasFile = join(emptyDir, "organic-personas.json");
+    const missingBuildLogFile = join(emptyDir, "organic-build-log.json");
+    const classicMissingOrganic = await startTrackedServer({
+      mode: "classic",
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      personasFile: missingPersonasFile,
+      buildLogFile: missingBuildLogFile,
+      pollMs: 5000,
+    });
+    expect(await (await fetch(`${classicMissingOrganic.url}/api/personas`)).json()).toEqual({});
+    expect(await (await fetch(`${classicMissingOrganic.url}/api/build-log`)).json()).toEqual([]);
+    expect(
+      (
+        await fetch(`${classicMissingOrganic.url}/api/personas/bot-alpha`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: "A", bio: "B", criteria: "C" }),
+        })
+      ).status,
+    ).toBe(409);
+    await expect(readFile(missingPersonasFile, "utf8")).rejects.toThrow();
+    await expect(readFile(missingBuildLogFile, "utf8")).rejects.toThrow();
+  });
+
+  it("supports CLI --organic and validates BOT_WORLD_MODE, with a package.json organic script", async () => {
+    const dir = await makeTempDir();
+    const emptyConfigPath = await writeTempConfig({});
+
+    // Invalid BOT_WORLD_MODE exits 1 with a clear error before binding any port.
+    const invalidEnvErr = await execFileAsync(
+      process.execPath,
+      ["--experimental-strip-types", SERVER_ENTRY_PATH, "--config", emptyConfigPath],
+      { env: { ...process.env, BOT_WORLD_MODE: "invalid-mode" } },
+    ).catch((error: unknown) => error);
+    expect(invalidEnvErr).toMatchObject({
+      code: 1,
+      stderr: expect.stringMatching(/Invalid BOT_WORLD_MODE/i),
+    });
+
+    // --organic is accepted by CLI arg parsing and overrides BOT_WORLD_MODE, reaching --static validation cleanly.
+    const organicCliErr = await execFileAsync(
+      process.execPath,
+      [
+        "--experimental-strip-types",
+        SERVER_ENTRY_PATH,
+        "--organic",
+        "--config",
+        emptyConfigPath,
+        "--static",
+        join(dir, "nonexistent-static"),
+      ],
+      { env: { ...process.env, BOT_WORLD_MODE: "invalid-mode" } },
+    ).catch((error: unknown) => error);
+    expect(organicCliErr).toMatchObject({
+      code: 1,
+      stderr: expect.stringMatching(/staticDir/i),
+    });
+
+    // package.json defines an organic server script passing --organic.
+    const pkgRaw: unknown = JSON.parse(
+      await readFile(resolve(fileURLToPath(new URL("../../package.json", import.meta.url))), "utf8"),
+    );
+    expect(pkgRaw).toMatchObject({
+      scripts: {
+        "serve:organic": expect.stringMatching(/--organic/),
+      },
     });
   });
 });

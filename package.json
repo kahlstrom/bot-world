@@ -16,17 +16,21 @@
   "type": "module",
   "main": "dist-desktop/main.mjs",
   "bin": {
-    "bot-world-job": "bin/bot-world-job"
+    "bot-world-job": "bin/bot-world-job",
+    "bot-world-build": "bin/bot-world-build"
   },
   "packageManager": "pnpm@12.6.0",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 4311 --strictPort",
     "serve": "node --experimental-strip-types src/server/server.ts",
+    "serve:organic": "node --experimental-strip-types src/server/server.ts --organic",
     "start": "pnpm build && node --experimental-strip-types src/server/server.ts --static dist --port 4320 --fallback",
+    "start:organic": "pnpm build && node --experimental-strip-types src/server/server.ts --organic --static dist --port 4321 --fallback",
     "build": "tsc --noEmit && vite build",
     "build:desktop": "esbuild src/desktop/main.ts --bundle --platform=node --format=esm --external:electron --outfile=dist-desktop/main.mjs && node --experimental-strip-types src/desktop/writePackConfig.ts",
     "icon:generate": "node --experimental-strip-types scripts/generate-app-icon.ts",
     "job": "node src/jobs/cli.ts",
+    "organic:build": "node src/server/organicBuildCli.ts",
     "app": "pnpm build && pnpm build:desktop && electron .",
     "app:pack": "pnpm build && pnpm build:desktop && electron-builder --mac dir",
     "typecheck": "tsc --noEmit",

@@ -47,6 +47,7 @@ import {
   EDITOR_SWATCH_FIELDS,
   createAvatarEditorController,
   createAvatarEditorPreview,
+  resolvePersonaDisplay,
   saveAvatarAppearance,
 } from "./avatarEditor.ts";
 import { resolveAvatarTargetRamps } from "./avatarPalette.ts";
@@ -833,5 +834,59 @@ describe("createAvatarEditorPreview", () => {
       preview.destroy();
       harness.destroy();
     }
+  });
+});
+
+describe("resolvePersonaDisplay", () => {
+  it("returns trimmed title, bio, and criteria when a bot has a persona", () => {
+    const personas = new Map([
+      [
+        "bot-alpha",
+        {
+          title: "  Park Botanist  ",
+          bio: " Plants shade trees near benches.\nPrefers stone paths. ",
+          criteria: " Always keep walkways 2 tiles wide. ",
+          updatedAt: 1_760_000_000_000,
+        },
+      ],
+    ]);
+
+    expect(resolvePersonaDisplay("bot-alpha", personas)).toEqual({
+      title: "Park Botanist",
+      bio: "Plants shade trees near benches.\nPrefers stone paths.",
+      criteria: "Always keep walkways 2 tiles wide.",
+    });
+  });
+
+  it("returns null when personas are empty, botId is missing, or bot is roster-only", () => {
+    const personas = new Map([
+      [
+        "bot-notebook",
+        {
+          title: "Should stay hidden",
+          bio: "Private",
+          criteria: "Private",
+          updatedAt: 1_760_000_000_000,
+        },
+      ],
+      [
+        "bot-whitespace",
+        {
+          title: "   ",
+          bio: "\n",
+          criteria: "  ",
+          updatedAt: 1_760_000_000_000,
+        },
+      ],
+    ]);
+
+    expect(resolvePersonaDisplay(null, personas)).toBeNull();
+    expect(resolvePersonaDisplay("   ", personas)).toBeNull();
+    expect(resolvePersonaDisplay("bot-unknown", personas)).toBeNull();
+    expect(resolvePersonaDisplay("bot-alpha", new Map())).toBeNull();
+    expect(resolvePersonaDisplay("bot-whitespace", personas)).toBeNull();
+    expect(
+      resolvePersonaDisplay("bot-notebook", personas, new Set(["bot-notebook"])),
+    ).toBeNull();
   });
 });

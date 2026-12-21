@@ -1,4 +1,6 @@
 import { Application } from "pixi.js";
+import type { BuildLogEntry } from "./server/buildLogStore.ts";
+import type { BotPersona } from "./server/personaStore.ts";
 import type { WorldBot, WorldSnapshot } from "./server/server.ts";
 import type { AvatarAppearance } from "./shared/avatar.ts";
 import { createAvatarEditorPanel } from "./world/avatarEditor.ts";
@@ -10,10 +12,14 @@ import { WORLD_BACKGROUND } from "./world/theme.ts";
 import {
   applyDefaultTownFallback,
   createTownLoader,
+  createTownRevisionSync,
+  fetchBuildLog,
+  fetchPersonas,
   resetTown,
   saveTownSpec,
 } from "./world/townClient.ts";
 import type { FreeformTownSpec, TownSpec } from "./world/townSpec.ts";
+import { buildBotNameLookup, createWorldLogPanel } from "./world/worldLog.ts";
 
 const WORLD_API_URL = "/api/world";
 const POLL_INTERVAL_MS = 5000;
@@ -36,6 +42,8 @@ function makeStaleSnapshot(previous: WorldSnapshot, error: unknown): WorldSnapsh
     bots,
     packages: previous.packages,
     usage: previous.usage ?? null,
+    ...(previous.mode !== undefined ? { mode: previous.mode } : {}),
+    ...(previous.townRevision !== undefined ? { townRevision: previous.townRevision } : {}),
   };
 }
 
@@ -63,6 +71,8 @@ document.body.appendChild(app.canvas);
 let disposed = false;
 let pollGeneration = 0;
 let savedTownSpec: TownSpec | FreeformTownSpec | null = null;
+let latestPersonas: ReadonlyMap<string, BotPersona> = new Map();
+let latestBuildLog: readonly BuildLogEntry[] = [];
 
 let snapshot: WorldSnapshot = {
   generatedAt: Date.now(),
@@ -123,6 +133,14 @@ const reportTownError = (error: unknown): void => {
   console.error("Failed to load /api/town:", error);
 };
 
+const reportPersonasError = (error: unknown): void => {
+  console.error("Failed to load /api/personas:", error);
+};
+
+const reportBuildLogError = (error: unknown): void => {
+  console.error("Failed to load /api/build-log:", error);
+};
+
 const handleTownLoadFailure = (error: unknown): void => {
   reportTownError(error);
   if (!disposed) {
@@ -131,9 +149,10 @@ const handleTownLoadFailure = (error: unknown): void => {
   }
 };
 
-const townLoader = createTownLoader(renderer, {
-  onError: reportTownError,
-});
+const worldLogPanel = createWorldLogPanel(document.body, { visible: false });
+const townRevisionSync = createTownRevisionSync();
+
+let triggerLiveTownReload: (targetRevision?: number) => void = () => undefined;
 
 const mapEditorPanel = createMapEditorPanel(document.body, {
   getSavedSpec: () => savedTownSpec,
@@ -145,6 +164,9 @@ const mapEditorPanel = createMapEditorPanel(document.body, {
       editorPanel.close();
     }
     renderer.setEditMode(active);
+    if (!active && townRevisionSync.shouldReloadOnEditExit()) {
+      triggerLiveTownReload();
+    }
   },
   onGhostChange: (ghost) => {
     renderer.setEditGhost(ghost);
@@ -162,6 +184,45 @@ const mapEditorPanel = createMapEditorPanel(document.body, {
     }
   },
 });
+
+const townLoader = createTownLoader(renderer, {
+  onError: reportTownError,
+  shouldApply: () => !mapEditorPanel.isActive(),
+});
+
+triggerLiveTownReload = (targetRevision?: number): void => {
+  townLoader
+    .reloadTownLive()
+    .then((outcome) => {
+      if (disposed) {
+        return;
+      }
+      switch (outcome.status) {
+        case "applied": {
+          savedTownSpec = outcome.result.spec;
+          const appliedRev = targetRevision ?? townRevisionSync.getState().latestRevision;
+          if (appliedRev !== null) {
+            townRevisionSync.markReloadApplied(appliedRev);
+          }
+          return;
+        }
+        case "deferred":
+        case "failed":
+          townRevisionSync.markReloadDeferred();
+          return;
+        case "superseded":
+          return;
+        default: {
+          const unreachable: never = outcome;
+          return unreachable;
+        }
+      }
+    })
+    .catch((error: unknown) => {
+      townRevisionSync.markReloadDeferred();
+      reportTownError(error);
+    });
+};
 
 renderer.setEditPointerHandlers({
   onHoverTile: (tile, edge) => {
@@ -189,25 +250,35 @@ let pollTimer: number | null = null;
 let clockTimer: number | null = window.setInterval(() => {
   if (!disposed) {
     renderer.refreshClock();
+    worldLogPanel.refreshTimestamps();
   }
 }, CLOCK_REFRESH_MS);
 
-async function pollOnce(): Promise<void> {
-  const generation = ++pollGeneration;
-  let nextSnapshot: WorldSnapshot;
+async function fetchWorldSnapshotOnce(): Promise<
+  { readonly ok: true; readonly snapshot: WorldSnapshot } | { readonly ok: false; readonly error: unknown }
+> {
   try {
     const response = await fetch(WORLD_API_URL, { cache: "no-store" });
     if (!response.ok) {
       throw new Error(`Feed HTTP ${response.status}`);
     }
     const raw: unknown = await response.json();
-    nextSnapshot = parseWorldSnapshot(raw);
+    return { ok: true, snapshot: parseWorldSnapshot(raw) };
   } catch (error) {
-    nextSnapshot = makeStaleSnapshot(snapshot, error);
+    return { ok: false, error };
   }
+}
+
+async function pollOnce(): Promise<void> {
+  const generation = ++pollGeneration;
+  const worldResult = await fetchWorldSnapshotOnce();
   if (disposed || generation !== pollGeneration) {
     return;
   }
+
+  const nextSnapshot = worldResult.ok
+    ? worldResult.snapshot
+    : makeStaleSnapshot(snapshot, worldResult.error);
   snapshot = nextSnapshot;
   renderer.render(snapshot);
   mapEditorPanel.syncRoster(snapshot.bots);
@@ -221,6 +292,44 @@ async function pollOnce(): Promise<void> {
       editorPanel.syncBotName(activeBot.name);
     }
   }
+
+  if (
+    worldResult.ok &&
+    townRevisionSync.observeRevision(nextSnapshot.townRevision, mapEditorPanel.isActive())
+  ) {
+    triggerLiveTownReload(nextSnapshot.townRevision);
+  }
+
+  const { rosterOnlyIds } = buildBotNameLookup(snapshot.bots);
+  const isOrganic = snapshot.mode === "organic";
+  worldLogPanel.setVisible(isOrganic);
+
+  if (!isOrganic) {
+    latestPersonas = new Map();
+    latestBuildLog = [];
+    editorPanel.syncPersonas(latestPersonas, rosterOnlyIds);
+    worldLogPanel.update({ entries: latestBuildLog, bots: snapshot.bots });
+    return;
+  }
+
+  if (worldResult.ok) {
+    const [personasResult, buildLogResult] = await Promise.all([
+      fetchPersonas({ onError: reportPersonasError }),
+      fetchBuildLog({ onError: reportBuildLogError }),
+    ]);
+    if (disposed || generation !== pollGeneration) {
+      return;
+    }
+    if (personasResult.ok) {
+      latestPersonas = personasResult.personas;
+    }
+    if (buildLogResult.ok) {
+      latestBuildLog = buildLogResult.entries;
+    }
+  }
+
+  editorPanel.syncPersonas(latestPersonas, rosterOnlyIds);
+  worldLogPanel.update({ entries: latestBuildLog, bots: snapshot.bots });
 }
 
 function scheduleNextPoll(): void {
@@ -287,6 +396,7 @@ const cleanup = (): void => {
   renderer.setEditPointerHandlers(null);
   document.documentElement.style.removeProperty(FOOTER_HEIGHT_CSS_VAR);
   townLoader.dispose();
+  worldLogPanel.destroy();
   mapEditorPanel.destroy();
   editorPanel.destroy();
   renderer.destroy();

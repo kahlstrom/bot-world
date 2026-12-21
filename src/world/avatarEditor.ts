@@ -1,4 +1,5 @@
 import { Application, Container, Graphics, Sprite, Texture } from "pixi.js";
+import type { BotPersona } from "../server/personaStore.ts";
 import {
   AVATAR_BUILDS,
   AVATAR_CLOTHING_COLORS,
@@ -94,10 +95,49 @@ interface AvatarEditorController {
   readonly save: () => Promise<boolean>;
 }
 
+/** Safe display fields for a bot's chosen persona in the bot inspector. */
+interface PersonaDisplayModel {
+  readonly title: string;
+  readonly bio: string;
+  readonly criteria: string;
+}
+
+/**
+ * Resolves the displayable persona for `botId`, returning `null` when no persona
+ * exists or when the bot is roster-only (e.g. Notebook stays avatar and name only).
+ */
+export function resolvePersonaDisplay(
+  botId: string | null,
+  personas: ReadonlyMap<string, BotPersona>,
+  rosterOnlyIds?: ReadonlySet<string>,
+): PersonaDisplayModel | null {
+  if (botId === null || botId.trim().length === 0) {
+    return null;
+  }
+  if (rosterOnlyIds !== undefined && rosterOnlyIds.has(botId)) {
+    return null;
+  }
+  const persona = personas.get(botId);
+  if (persona === undefined) {
+    return null;
+  }
+  const title = persona.title.trim();
+  const bio = persona.bio.trim();
+  const criteria = persona.criteria.trim();
+  if (title.length === 0 && bio.length === 0 && criteria.length === 0) {
+    return null;
+  }
+  return { title, bio, criteria };
+}
+
 interface AvatarEditorPanel {
   readonly open: (bot: EditableBot) => void;
   readonly close: () => void;
   readonly syncBotName: (name: string) => void;
+  readonly syncPersonas: (
+    personas: ReadonlyMap<string, BotPersona>,
+    rosterOnlyIds?: ReadonlySet<string>,
+  ) => void;
   readonly getBotId: () => string | null;
   readonly destroy: () => void;
 }
@@ -550,6 +590,54 @@ function buildEditorStyles(): string {
   height: ${PREVIEW_HEIGHT}px;
   image-rendering: pixelated;
 }
+.bw-editor-persona {
+  margin-bottom: 12px;
+  padding: 9px 10px;
+  border-radius: 6px;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid ${border};
+}
+.bw-editor-persona[hidden] {
+  display: none;
+}
+.bw-editor-persona-heading {
+  margin: 0 0 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: ${accent};
+}
+.bw-editor-persona-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: ${text};
+  word-break: break-word;
+}
+.bw-editor-persona-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bw-editor-persona-term {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: ${muted};
+}
+.bw-editor-persona-value {
+  margin: 2px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: ${text};
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 .bw-editor-title {
   margin: 0;
   font-size: 14px;
@@ -751,6 +839,63 @@ export function createAvatarEditorPanel(
   previewWrap.appendChild(previewCanvas);
   panel.appendChild(previewWrap);
 
+  const personaSection = doc.createElement("section");
+  personaSection.className = "bw-editor-persona";
+  personaSection.setAttribute("aria-label", "Persona");
+  personaSection.hidden = true;
+
+  const personaHeading = doc.createElement("h3");
+  personaHeading.className = "bw-editor-persona-heading";
+  personaHeading.textContent = "Persona";
+  personaSection.appendChild(personaHeading);
+
+  const personaTitleEl = doc.createElement("p");
+  personaTitleEl.className = "bw-editor-persona-title";
+  personaTitleEl.setAttribute("data-persona-field", "title");
+  personaSection.appendChild(personaTitleEl);
+
+  const personaList = doc.createElement("dl");
+  personaList.className = "bw-editor-persona-list";
+
+  const personaBioTerm = doc.createElement("dt");
+  personaBioTerm.className = "bw-editor-persona-term";
+  personaBioTerm.textContent = "Bio";
+  const personaBioEl = doc.createElement("dd");
+  personaBioEl.className = "bw-editor-persona-value";
+  personaBioEl.setAttribute("data-persona-field", "bio");
+
+  const personaCriteriaTerm = doc.createElement("dt");
+  personaCriteriaTerm.className = "bw-editor-persona-term";
+  personaCriteriaTerm.textContent = "Criteria";
+  const personaCriteriaEl = doc.createElement("dd");
+  personaCriteriaEl.className = "bw-editor-persona-value";
+  personaCriteriaEl.setAttribute("data-persona-field", "criteria");
+
+  personaList.appendChild(personaBioTerm);
+  personaList.appendChild(personaBioEl);
+  personaList.appendChild(personaCriteriaTerm);
+  personaList.appendChild(personaCriteriaEl);
+  personaSection.appendChild(personaList);
+  panel.appendChild(personaSection);
+
+  let personasByBotId: ReadonlyMap<string, BotPersona> = new Map();
+  let rosterOnlyIds: ReadonlySet<string> = new Set();
+
+  const renderPersonaForBot = (botId: string | null): void => {
+    const display = resolvePersonaDisplay(botId, personasByBotId, rosterOnlyIds);
+    if (display === null) {
+      personaSection.hidden = true;
+      personaTitleEl.textContent = "";
+      personaBioEl.textContent = "";
+      personaCriteriaEl.textContent = "";
+      return;
+    }
+    personaSection.hidden = false;
+    personaTitleEl.textContent = display.title;
+    personaBioEl.textContent = display.bio;
+    personaCriteriaEl.textContent = display.criteria;
+  };
+
   let destroyed = false;
   let previewAppReady = false;
   const previewApp = new Application();
@@ -925,6 +1070,7 @@ export function createAvatarEditorPanel(
     const wasHidden = panel.hidden;
     panel.hidden = !state.open;
     titleEl.textContent = state.botName;
+    renderPersonaForBot(state.open ? state.botId : null);
 
     if (state.open && state.draft !== null) {
       preview.update(state.draft);
@@ -1020,10 +1166,26 @@ export function createAvatarEditorPanel(
     }
   };
 
+  const syncPersonas = (
+    nextPersonas: ReadonlyMap<string, BotPersona>,
+    nextRosterOnlyIds?: ReadonlySet<string>,
+  ): void => {
+    if (destroyed) {
+      return;
+    }
+    personasByBotId = nextPersonas;
+    if (nextRosterOnlyIds !== undefined) {
+      rosterOnlyIds = nextRosterOnlyIds;
+    }
+    const state = controller.getState();
+    renderPersonaForBot(state.open ? state.botId : null);
+  };
+
   return {
     open: controller.open,
     close: controller.close,
     syncBotName: controller.syncBotName,
+    syncPersonas,
     getBotId: () => controller.getState().botId,
     destroy,
   };

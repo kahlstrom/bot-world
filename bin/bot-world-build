@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+import { runOrganicBuildCli } from "../src/server/organicBuildCli.ts";
+
+await runOrganicBuildCli(process.argv.slice(2));

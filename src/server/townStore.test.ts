@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { chmod, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { URL, fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTempDirTracker } from "../../test/support/feedFixtures.ts";
@@ -23,6 +23,7 @@ import {
 } from "../world/townEdits.ts";
 import { townMapRegions } from "../world/townMap.ts";
 import {
+  BLANK_ORGANIC_TOWN_SPEC,
   DEFAULT_FREEFORM_TOWN_SPEC,
   DEFAULT_TOWN_SPEC,
   TownSpecValidationError,
@@ -35,7 +36,11 @@ import {
   type FreeformTownSpec,
   type TownSpec,
 } from "../world/townSpec.ts";
-import { createTownStore } from "./townStore.ts";
+import {
+  DEFAULT_ORGANIC_TOWN_FILE,
+  DEFAULT_TOWN_FILE,
+  createTownStore,
+} from "./townStore.ts";
 
 const ELEVEN_ROOM_NO_HOME_FIXTURE = resolve(
   fileURLToPath(new URL("../../test/fixtures/town-v3-11-rooms-no-homes.json", import.meta.url)),
@@ -1416,5 +1421,89 @@ describe("createTownStore", () => {
     expect(second).toEqual(first);
     expect(stderr.chunks).toHaveLength(1);
     expect((await readFile(townFile)).equals(rawBytes)).toBe(true);
+  });
+
+  it("places DEFAULT_ORGANIC_TOWN_FILE next to DEFAULT_TOWN_FILE in data/", () => {
+    expect(dirname(DEFAULT_ORGANIC_TOWN_FILE)).toBe(dirname(DEFAULT_TOWN_FILE));
+    expect(DEFAULT_ORGANIC_TOWN_FILE).toBe(join(dirname(DEFAULT_TOWN_FILE), "organic-town.json"));
+    expect(DEFAULT_ORGANIC_TOWN_FILE).not.toBe(DEFAULT_TOWN_FILE);
+  });
+
+  it("serves blank 24x24 grass on missing/corrupt organic town, resets to blank grass, and increments revision on changes", async () => {
+    const dir = await makeTempDir();
+    const townFile = join(dir, "organic-town.json");
+    const store = createTownStore(townFile, { defaultSpec: BLANK_ORGANIC_TOWN_SPEC });
+
+    const blank = BLANK_ORGANIC_TOWN_SPEC();
+    expect(blank).toEqual({
+      cols: 24,
+      rows: 24,
+      floors: [],
+      wallEdges: [],
+      doors: [],
+      items: [],
+    });
+    expect(compileFreeformTownSpec(validateFreeformTownSpec(blank)).walkableTileKeys.size).toBe(
+      24 * 24,
+    );
+
+    // Missing file returns blank 24x24 grass quietly without creating a file on disk.
+    const initial = await store.load();
+    expect(initial).toEqual({ spec: blank, source: "default", error: null });
+    expect(store.getRevision()).toBe(0);
+    await expect(readFile(townFile, "utf8")).rejects.toThrow();
+
+    // Repeated missing loads keep revision stable.
+    expect(await store.load()).toEqual({ spec: blank, source: "default", error: null });
+    expect(store.getRevision()).toBe(0);
+
+    // Saving a freeform edit writes schema 4 and bumps revision by 1.
+    const withTree: FreeformTownSpec = {
+      ...blank,
+      items: [
+        {
+          id: "tree-1",
+          kind: "tree",
+          origin: { x: 4, y: 5 },
+          footprint: { width: 1, height: 1 },
+          facing: "south",
+        },
+      ],
+    };
+    const saved = await store.save(withTree);
+    expect(saved).toEqual(withTree);
+    expect(store.getRevision()).toBe(1);
+
+    // Reloading unchanged saved bytes keeps revision stable.
+    expect(await store.load()).toEqual({ spec: withTree, source: "saved", error: null });
+    expect(store.getRevision()).toBe(1);
+
+    // Resetting backs up the previous organic town and resets to blank 24x24 grass.
+    const resetSpec = await store.reset();
+    expect(resetSpec).toEqual(blank);
+    expect(store.getRevision()).toBe(2);
+    expect(await listBackupFiles(dir, "organic-town", "reset")).toHaveLength(1);
+    expect(await store.load()).toEqual({ spec: blank, source: "saved", error: null });
+    expect(store.getRevision()).toBe(2);
+
+    // External atomic replacement on disk is detected on load and bumps revision.
+    await writeFile(
+      townFile,
+      `${JSON.stringify({ schemaVersion: 4, spec: withTree }, null, 2)}\n`,
+      "utf8",
+    );
+    expect(await store.load()).toEqual({ spec: withTree, source: "saved", error: null });
+    expect(store.getRevision()).toBe(3);
+
+    // Corrupt file falls back to blank grass with error and leaves the corrupt file untouched.
+    const corruptRaw = '{"schemaVersion": 99, "spec": {}}\n';
+    await writeFile(townFile, corruptRaw, "utf8");
+    const stderr = spyStderr();
+    const corruptLoad = await store.load();
+    expect(corruptLoad.spec).toEqual(blank);
+    expect(corruptLoad.source).toBe("default");
+    expect(corruptLoad.error).toMatch(/schemaVersion/i);
+    expect(stderr.chunks).toHaveLength(1);
+    expect(await readFile(townFile, "utf8")).toBe(corruptRaw);
   });
 });

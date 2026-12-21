@@ -83,7 +83,14 @@ import {
 import { drawPackagePileProp, drawUsageVaultProp } from "./propDraw.ts";
 import { computeStrollIntervalMs, findTileRoute } from "./route.ts";
 import { createTownLoader } from "./townClient.ts";
-import { assignHomeBot, expandTown, placeRoom } from "./townEdits.ts";
+import {
+  assignHomeBot,
+  expandFreeformTown,
+  expandTown,
+  placeRoom,
+  setFreeformFloorLook,
+  stampRoom,
+} from "./townEdits.ts";
 import {
   DEFAULT_TOWN_MAP,
   isCampusTile,
@@ -94,6 +101,7 @@ import {
   type TownMap,
 } from "./townMap.ts";
 import {
+  BLANK_ORGANIC_TOWN_SPEC,
   DEFAULT_FREEFORM_TOWN_SPEC,
   DEFAULT_TOWN_SPEC,
   compileTownSpec,
@@ -953,6 +961,32 @@ describe("parseWorldSnapshot", () => {
         }),
       ).toThrow(/Invalid package/i);
     }
+  });
+
+  it("parses optional mode and townRevision fields and rejects invalid values", () => {
+    const base = {
+      generatedAt: 1_760_000_000_000,
+      feedStale: false,
+      error: null,
+      bots: [],
+    };
+
+    const omitted = parseWorldSnapshot(base);
+    expect(Object.hasOwn(omitted, "mode")).toBe(false);
+    expect(Object.hasOwn(omitted, "townRevision")).toBe(false);
+
+    const organic = parseWorldSnapshot({ ...base, mode: "organic", townRevision: 4 });
+    expect(organic.mode).toBe("organic");
+    expect(organic.townRevision).toBe(4);
+
+    const classic = parseWorldSnapshot({ ...base, mode: "classic", townRevision: 0 });
+    expect(classic.mode).toBe("classic");
+    expect(classic.townRevision).toBe(0);
+
+    expect(() => parseWorldSnapshot({ ...base, mode: "sandbox" })).toThrow(/mode/i);
+    expect(() => parseWorldSnapshot({ ...base, townRevision: -1 })).toThrow(/townRevision/i);
+    expect(() => parseWorldSnapshot({ ...base, townRevision: 1.5 })).toThrow(/townRevision/i);
+    expect(() => parseWorldSnapshot({ ...base, townRevision: "2" })).toThrow(/townRevision/i);
   });
 });
 
@@ -6997,6 +7031,104 @@ describe("DynamicWorldRenderer", () => {
       ).toEqual({ x: 4, y: 3 });
     } finally {
       dynamicRenderer.destroy();
+    }
+  });
+
+  it("renders a blank 24x24 organic grass map with zero crashes, applies live floor-look and map-expansion updates, and preserves camera pan/zoom", () => {
+    const stage = new Container();
+    const { ticker, advance } = createManualTicker();
+    const selected: (EditableBot | null)[] = [];
+    const dynamicRenderer = new DynamicWorldRenderer(stage, ticker, (bot) => {
+      selected.push(bot);
+    });
+
+    try {
+      dynamicRenderer.resize(1440, 900);
+      const blankSpec = BLANK_ORGANIC_TOWN_SPEC();
+      dynamicRenderer.setTownSpec(blankSpec);
+
+      const baseTime = 1_760_000_000_000;
+      const bots: readonly WorldBot[] = [
+        makeWorldBot({ id: "bot-work", name: "Ada", state: "working" }),
+        makeWorldBot({
+          id: "bot-collab-a",
+          name: "Bram",
+          state: "collaborating",
+          peers: [{ kind: "bot", id: "bot-collab-b", name: "Cora" }],
+        }),
+        makeWorldBot({
+          id: "bot-collab-b",
+          name: "Cora",
+          state: "collaborating",
+          peers: [{ kind: "bot", id: "bot-collab-a", name: "Bram" }],
+        }),
+        makeWorldBot({ id: "bot-wait", name: "Dina", state: "waiting" }),
+        makeWorldBot({ id: "bot-idle", name: "Eli", state: "idle" }),
+        makeWorldBot({ id: "bot-off", name: "Finn", state: "off" }),
+        makeWorldBot({ id: "bot-private", name: "Notebook", state: "idle", rosterOnly: true }),
+      ];
+      dynamicRenderer.render(makeSnapshot(bots, baseTime), baseTime);
+
+      // Advance ticker across several frames on the blank map with zero crashes.
+      advance(500);
+      advance(1_000);
+      advance(2_000);
+
+      const initialLayers = stageLayers(stage);
+      const botMarkers = initialLayers.sceneLayer.children.filter((c) => c.label.startsWith("bot:"));
+      expect(botMarkers).toHaveLength(bots.length);
+
+      // Zoom and drag-pan on the blank map, verify getCamera() reports the user's pan/zoom.
+      dynamicRenderer.zoomAt(1.8, { x: 720, y: 420 });
+      const boundary = new EventBoundary(initialLayers.root);
+      initialLayers.root.emit("pointerdown", makePointerEvent(boundary, 520, 420));
+      initialLayers.root.emit("pointermove", makePointerEvent(boundary, 610, 360));
+      initialLayers.root.emit("pointerup", makePointerEvent(boundary, 610, 360));
+      initialLayers.root.emit("pointertap", makePointerEvent(boundary, 610, 360));
+
+      const camBeforeEdit = dynamicRenderer.getCamera();
+      expect(camBeforeEdit.zoom).toBeCloseTo(1.8, 6);
+      expect(Math.hypot(camBeforeEdit.panX, camBeforeEdit.panY)).toBeGreaterThan(10);
+
+      // Click a bot on the blank map -> fires selection cleanly.
+      const workMarker = botMarkers.find((c) => c.label === "bot:bot-work");
+      expect(workMarker).toBeDefined();
+      if (workMarker !== undefined) {
+        workMarker.emit(
+          "pointertap",
+          makePointerEvent(boundary, workMarker.position.x, workMarker.position.y),
+        );
+      }
+      expect(selected[selected.length - 1]?.id).toBe("bot-work");
+
+      // Visual-only floor-look update triggers a clean rebuild while preserving exact camera pan/zoom.
+      const withLook = setFreeformFloorLook(blankSpec, { x: 5, y: 5 }, { color: "#4d7c4f" });
+      dynamicRenderer.setTownSpec(withLook);
+      const afterLookLayers = stageLayers(stage);
+      expect(afterLookLayers.root).not.toBe(initialLayers.root);
+      const camAfterLook = dynamicRenderer.getCamera();
+      expect(camAfterLook.zoom).toBeCloseTo(camBeforeEdit.zoom, 6);
+      expect(camAfterLook.panX).toBeCloseTo(camBeforeEdit.panX, 5);
+      expect(camAfterLook.panY).toBeCloseTo(camBeforeEdit.panY, 5);
+
+      // Live bot build + map expansion (24x24 -> 34x34) rebuilds cleanly and preserves camera zoom.
+      const builtAndExpanded = expandFreeformTown(
+        stampRoom(withLook, "cafe", 4, 4),
+        "S",
+        10,
+      );
+      const expandedBoth = expandFreeformTown(builtAndExpanded, "E", 10);
+      dynamicRenderer.setTownSpec(expandedBoth);
+      const afterExpandLayers = stageLayers(stage);
+      expect(afterExpandLayers.root).not.toBe(afterLookLayers.root);
+      expect(dynamicRenderer.getCamera().zoom).toBeCloseTo(camBeforeEdit.zoom, 5);
+      expect(
+        afterExpandLayers.sceneLayer.children.filter((c) => c.label.startsWith("bot:")),
+      ).toHaveLength(bots.length);
+      advance(1_000);
+    } finally {
+      dynamicRenderer.destroy();
+      ticker.destroy();
     }
   });
 });
