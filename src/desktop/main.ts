@@ -16,7 +16,6 @@ import {
 } from "electron";
 import { isErrnoWithCode } from "../feed/persistence.ts";
 import { writeFileAtomic } from "../server/atomicWrite.ts";
-import { resolveLocalConfigPath } from "../server/config.ts";
 import {
   DEFAULT_FALLBACK_PREFERRED_PORT,
   startServer,
@@ -24,6 +23,7 @@ import {
 } from "../server/server.ts";
 import { loadDockIcon, resolveDockIconPath, shouldSetDockIcon } from "./dockIcon.ts";
 import {
+  buildDesktopServerOptions,
   chooseDataPaths,
   isAllowedNavigationUrl,
   parsePackConfig,
@@ -481,15 +481,12 @@ async function startDesktopApp(): Promise<void> {
 
   const staticDir = resolveStaticDir(app.getAppPath());
 
-  const server = await startServer({
-    port: DEFAULT_FALLBACK_PREFERRED_PORT,
-    fallbackToFreePort: true,
-    staticDir,
-    avatarsFile: dataPaths.avatarsFile,
-    configFile: dataPaths.configFile,
-    townFile: dataPaths.townFile,
-    localConfigFile: resolveLocalConfigPath(null, dataPaths.localConfigFile),
-  });
+  const server = await startServer(
+    buildDesktopServerOptions({
+      staticDir,
+      dataPaths,
+    }),
+  );
   if (shutdown.isQuitting()) {
     await server.stop();
     return;

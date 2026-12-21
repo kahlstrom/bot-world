@@ -1,10 +1,18 @@
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { URL } from "node:url";
+import { resolveLocalConfigPath } from "../server/config.ts";
+import {
+  DEFAULT_FALLBACK_PREFERRED_PORT,
+  type StartServerOptions,
+} from "../server/server.ts";
 import { isRecord } from "../shared/isRecord.ts";
 
-const AVATARS_FILENAME = "avatars.json";
+const ORGANIC_AVATARS_FILENAME = "organic-avatars.json";
+const ORGANIC_TOWN_FILENAME = "organic-town.json";
+const ORGANIC_PERSONAS_FILENAME = "organic-personas.json";
+const ORGANIC_BUILD_LOG_FILENAME = "organic-build-log.json";
+const ORGANIC_OWNERSHIP_FILENAME = "organic-ownership.json";
 const CONFIG_FILENAME = "bot-world.config.json";
-const TOWN_FILENAME = "town.json";
 const LOCAL_CONFIG_FILENAME = "bot-world.local.json";
 
 interface PackConfig {
@@ -24,6 +32,9 @@ interface DataPathsChoice {
   readonly avatarsFile: string;
   readonly configFile: string;
   readonly townFile: string;
+  readonly personasFile: string;
+  readonly buildLogFile: string;
+  readonly ownershipFile: string;
   readonly localConfigFile: string;
   readonly usedFallback: boolean;
   readonly reason: string | null;
@@ -92,10 +103,11 @@ function chooseDataDir(options: ChooseDataPathsOptions): {
 }
 
 /**
- * Chooses the `avatars.json`, `bot-world.config.json`, and `town.json` paths in
- * the same data folder. In development it always uses `<repo>/data/`.
- * In packaged builds it uses `<packedRepoDataDir>/` when that folder exists,
- * falling back to `<userDataDir>/` when missing.
+ * Chooses the organic world data paths (`organic-avatars.json`, `organic-town.json`,
+ * `organic-personas.json`, `organic-build-log.json`, `organic-ownership.json`) and
+ * `bot-world.config.json` in the same data folder. In development it always uses
+ * `<repo>/data/`. In packaged builds it uses `<packedRepoDataDir>/` when that folder
+ * exists, falling back to `<userDataDir>/` when missing.
  */
 export function chooseDataPaths(options: ChooseDataPathsOptions): DataPathsChoice {
   const dirChoice = chooseDataDir(options);
@@ -106,12 +118,39 @@ export function chooseDataPaths(options: ChooseDataPathsOptions): DataPathsChoic
       : dirname(dirChoice.dataDir);
   return {
     dataDir: dirChoice.dataDir,
-    avatarsFile: join(dirChoice.dataDir, AVATARS_FILENAME),
+    avatarsFile: join(dirChoice.dataDir, ORGANIC_AVATARS_FILENAME),
     configFile: join(dirChoice.dataDir, CONFIG_FILENAME),
-    townFile: join(dirChoice.dataDir, TOWN_FILENAME),
+    townFile: join(dirChoice.dataDir, ORGANIC_TOWN_FILENAME),
+    personasFile: join(dirChoice.dataDir, ORGANIC_PERSONAS_FILENAME),
+    buildLogFile: join(dirChoice.dataDir, ORGANIC_BUILD_LOG_FILENAME),
+    ownershipFile: join(dirChoice.dataDir, ORGANIC_OWNERSHIP_FILENAME),
     localConfigFile: join(localConfigDir, LOCAL_CONFIG_FILENAME),
     usedFallback: dirChoice.usedFallback,
     reason: dirChoice.reason,
+  };
+}
+
+/**
+ * Builds embedded server startup options for the desktop app.
+ * Always configures organic mode with explicit organic data paths inside
+ * `dataPaths.dataDir`, never falling back to classic `town.json` or `avatars.json`.
+ */
+export function buildDesktopServerOptions(options: {
+  readonly staticDir: string;
+  readonly dataPaths: DataPathsChoice;
+}): StartServerOptions {
+  return {
+    mode: "organic",
+    port: DEFAULT_FALLBACK_PREFERRED_PORT,
+    fallbackToFreePort: true,
+    staticDir: options.staticDir,
+    avatarsFile: options.dataPaths.avatarsFile,
+    configFile: options.dataPaths.configFile,
+    townFile: options.dataPaths.townFile,
+    personasFile: options.dataPaths.personasFile,
+    buildLogFile: options.dataPaths.buildLogFile,
+    ownershipFile: options.dataPaths.ownershipFile,
+    localConfigFile: resolveLocalConfigPath(null, options.dataPaths.localConfigFile),
   };
 }
 
