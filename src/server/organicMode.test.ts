@@ -8,6 +8,7 @@ import * as buildLogStoreModule from "./buildLogStore.ts";
 import * as ownershipStoreModule from "./organicOwnershipStore.ts";
 import * as personaStoreModule from "./personaStore.ts";
 import { startServer, type RunningServer } from "./server.ts";
+import * as socialStoreModule from "./socialStore.ts";
 import * as townStoreModule from "./townStore.ts";
 
 vi.mock("./townStore.ts", { spy: true });
@@ -15,6 +16,7 @@ vi.mock("./avatarStore.ts", { spy: true });
 vi.mock("./personaStore.ts", { spy: true });
 vi.mock("./buildLogStore.ts", { spy: true });
 vi.mock("./organicOwnershipStore.ts", { spy: true });
+vi.mock("./socialStore.ts", { spy: true });
 
 const { makeTempDir, cleanup } = createTempDirTracker("bot-world-organic-isolation-");
 const activeServers: RunningServer[] = [];
@@ -37,6 +39,7 @@ async function setupFeedFixture(): Promise<{
   readonly jobsDir: string;
   readonly configFile: string;
   readonly localConfigFile: string;
+  readonly settingsFile: string;
 }> {
   const dir = await makeTempDir();
   const cacheDir = join(dir, "cache");
@@ -44,6 +47,7 @@ async function setupFeedFixture(): Promise<{
   const jobsDir = join(dir, "jobs");
   const configFile = join(dir, "bot-world.config.json");
   const localConfigFile = join(dir, "bot-world.local.json");
+  const settingsFile = join(dir, "bot-world.settings.json");
   const now = Date.now();
   await mkdir(cacheDir, { recursive: true });
   await mkdir(sessionsDir, { recursive: true });
@@ -58,7 +62,7 @@ async function setupFeedFixture(): Promise<{
     JSON.stringify({ heartbeatAtMs: now }),
     "utf8",
   );
-  return { cacheDir, sessionsDir, jobsDir, configFile, localConfigFile };
+  return { cacheDir, sessionsDir, jobsDir, configFile, localConfigFile, settingsFile };
 }
 
 interface StoreFactoryCalls {
@@ -68,6 +72,7 @@ interface StoreFactoryCalls {
   personasFile: string | undefined;
   buildLogFile: string | undefined;
   ownershipFile: string | undefined;
+  socialFile: string | undefined;
 }
 
 async function redirectStoreFactoriesToTempDir(tempDataDir: string): Promise<{
@@ -80,15 +85,17 @@ async function redirectStoreFactoriesToTempDir(tempDataDir: string): Promise<{
     personasFile: undefined,
     buildLogFile: undefined,
     ownershipFile: undefined,
+    socialFile: undefined,
   };
 
-  const [actualTown, actualAvatar, actualPersona, actualBuildLog, actualOwnership] =
+  const [actualTown, actualAvatar, actualPersona, actualBuildLog, actualOwnership, actualSocial] =
     await Promise.all([
       vi.importActual<typeof townStoreModule>("./townStore.ts"),
       vi.importActual<typeof avatarStoreModule>("./avatarStore.ts"),
       vi.importActual<typeof personaStoreModule>("./personaStore.ts"),
       vi.importActual<typeof buildLogStoreModule>("./buildLogStore.ts"),
       vi.importActual<typeof ownershipStoreModule>("./organicOwnershipStore.ts"),
+      vi.importActual<typeof socialStoreModule>("./socialStore.ts"),
     ]);
 
   vi.spyOn(townStoreModule, "createTownStore").mockImplementation((filePath, options) => {
@@ -111,6 +118,10 @@ async function redirectStoreFactoriesToTempDir(tempDataDir: string): Promise<{
   vi.spyOn(ownershipStoreModule, "createOwnershipStore").mockImplementation((filePath) => {
     calls.ownershipFile = filePath;
     return actualOwnership.createOwnershipStore(join(tempDataDir, "ownership-redirect.json"));
+  });
+  vi.spyOn(socialStoreModule, "createSocialStore").mockImplementation((filePath, options) => {
+    calls.socialFile = filePath;
+    return actualSocial.createSocialStore(join(tempDataDir, "social-redirect.json"), options);
   });
 
   return { calls };
@@ -138,6 +149,7 @@ describe("organic mode default file isolation", () => {
     expect(calls.personasFile).toBe(personaStoreModule.DEFAULT_ORGANIC_PERSONAS_FILE);
     expect(calls.buildLogFile).toBe(buildLogStoreModule.DEFAULT_ORGANIC_BUILD_LOG_FILE);
     expect(calls.ownershipFile).toBe(ownershipStoreModule.DEFAULT_ORGANIC_OWNERSHIP_FILE);
+    expect(calls.socialFile).toBe(socialStoreModule.DEFAULT_ORGANIC_SOCIAL_FILE);
 
     const worldRes = await fetch(`${server.url}/api/world`);
     expect(worldRes.status).toBe(200);
@@ -177,6 +189,7 @@ describe("organic mode default file isolation", () => {
     expect(overrideCalls.calls.personasFile).toBeUndefined();
     expect(overrideCalls.calls.buildLogFile).toBeUndefined();
     expect(overrideCalls.calls.ownershipFile).toBeUndefined();
+    expect(overrideCalls.calls.socialFile).toBeUndefined();
   });
 
   it("never instantiates or touches organic persona/build-log/ownership stores in classic mode across all endpoints", async () => {
@@ -195,6 +208,7 @@ describe("organic mode default file isolation", () => {
     expect(calls.personasFile).toBeUndefined();
     expect(calls.buildLogFile).toBeUndefined();
     expect(calls.ownershipFile).toBeUndefined();
+    expect(calls.socialFile).toBeUndefined();
 
     const personasGet = await fetch(`${classicServer.url}/api/personas`);
     expect(personasGet.status).toBe(200);
@@ -232,6 +246,7 @@ describe("organic mode default file isolation", () => {
     expect(calls.personasFile).toBeUndefined();
     expect(calls.buildLogFile).toBeUndefined();
     expect(calls.ownershipFile).toBeUndefined();
+    expect(calls.socialFile).toBeUndefined();
   });
 
   it("rejects invalid BOT_WORLD_MODE values loudly", async () => {

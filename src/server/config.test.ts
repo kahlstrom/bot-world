@@ -28,6 +28,9 @@ function expectEmptyDefaults(config: ReturnType<typeof parseBotWorldConfig>): vo
   expect(config.roles.reviewer.size).toBe(0);
   expect(config.avatars.size).toBe(0);
   expect(config.grokBotDataDir).toBeNull();
+  expect(config.feedProviders).toEqual([
+    { type: "grok", id: "grok", label: "Grok Bot", enabled: true },
+  ]);
 }
 
 function expectValidationErrorWithoutSentinel(raw: unknown, sentinel: string): void {
@@ -245,6 +248,150 @@ describe("bot-world config", () => {
 
   it("propagates non-ENOENT filesystem errors when loading", async () => {
     await expectDirectoryReadError(loadBotWorldConfig, "config-dir");
+  });
+
+  it("parses valid feedProviders configs with defaults, custom ids/labels, dataDir, and http-push fields", async () => {
+    const dir = await makeTempDir();
+    const orcaDir = join(dir, "orca-data");
+    const parsed = parseBotWorldConfig({
+      feedProviders: [
+        { type: "grok" },
+        {
+          type: "orca",
+          id: "orca-main",
+          label: "  Orca Local  ",
+          enabled: true,
+          dataDir: orcaDir,
+        },
+        {
+          type: "openbot",
+          enabled: false,
+        },
+        {
+          type: "hermes",
+        },
+        {
+          type: "http-push",
+          id: "team-push",
+          label: "Team Push",
+          tokenEnv: "BOT_WORLD_PUSH_TOKEN",
+          ttlMs: 30_000,
+        },
+      ],
+    });
+
+    expect(parsed.feedProviders).toEqual([
+      { type: "grok", id: "grok", label: "Grok Bot", enabled: true },
+      {
+        type: "orca",
+        id: "orca-main",
+        label: "Orca Local",
+        enabled: true,
+        dataDir: orcaDir,
+      },
+      { type: "openbot", id: "openbot", label: "OpenBot", enabled: false },
+      { type: "hermes", id: "hermes", label: "Hermes", enabled: true },
+      {
+        type: "http-push",
+        id: "team-push",
+        label: "Team Push",
+        enabled: true,
+        tokenEnv: "BOT_WORLD_PUSH_TOKEN",
+        ttlMs: 30_000,
+      },
+    ]);
+
+    // Explicitly empty feedProviders array is accepted (zero providers enabled)
+    expect(parseBotWorldConfig({ feedProviders: [] }).feedProviders).toEqual([]);
+  });
+
+  it("rejects invalid feedProviders entries, duplicate ids, unknown keys, and mismatched provider fields", () => {
+    const sentinel = "x-secret-provider-value";
+
+    for (const badSection of [null, "grok", 123, true, {}]) {
+      expect(() => parseBotWorldConfig({ feedProviders: badSection })).toThrow(
+        ConfigValidationError,
+      );
+    }
+
+    const badEntries: readonly unknown[] = [
+      null,
+      "grok",
+      [],
+      {},
+      { type: sentinel },
+      { type: "grok", unknownKey: true },
+      { type: "grok", id: "InvalidUpper" },
+      { type: "grok", id: "-bad-leading" },
+      { type: "grok", id: "bad-trailing-" },
+      { type: "grok", id: "bad:colon" },
+      { type: "grok", id: "" },
+      { type: "grok", id: 123 },
+      { type: "grok", id: "a".repeat(65) },
+      { type: "grok", label: "" },
+      { type: "grok", label: "   " },
+      { type: "grok", label: 42 },
+      { type: "grok", label: "l".repeat(81) },
+      { type: "grok", enabled: "yes" },
+      { type: "grok", enabled: null },
+      { type: "grok", dataDir: `relative/${sentinel}` },
+      { type: "grok", dataDir: "" },
+      { type: "grok", dataDir: null },
+      { type: "grok", tokenEnv: "VALID_TOKEN" },
+      { type: "orca", ttlMs: 5000 },
+      { type: "http-push", tokenEnv: "123_INVALID" },
+      { type: "http-push", tokenEnv: `BAD-${sentinel}` },
+      { type: "http-push", tokenEnv: "" },
+      { type: "http-push", ttlMs: 0 },
+      { type: "http-push", ttlMs: -100 },
+      { type: "http-push", ttlMs: 12.5 },
+      { type: "http-push", ttlMs: "5000" },
+    ];
+    for (const entry of badEntries) {
+      expectValidationErrorWithoutSentinel({ feedProviders: [entry] }, sentinel);
+    }
+
+    // Duplicate ids (explicit or defaulted) must be rejected
+    expect(() =>
+      parseBotWorldConfig({
+        feedProviders: [{ type: "grok" }, { type: "grok" }],
+      }),
+    ).toThrow(/duplicate provider id/i);
+    expect(() =>
+      parseBotWorldConfig({
+        feedProviders: [
+          { type: "orca", id: "shared-id" },
+          { type: "hermes", id: "shared-id", enabled: false },
+        ],
+      }),
+    ).toThrow(/duplicate provider id/i);
+  });
+
+  it('reserves provider id "grok" exclusively for type "grok"', () => {
+    for (const nonGrokType of ["orca", "openbot", "hermes", "http-push"] as const) {
+      expect(() =>
+        parseBotWorldConfig({
+          feedProviders: [{ type: nonGrokType, id: "grok" }],
+        }),
+      ).toThrow(ConfigValidationError);
+      expect(() =>
+        parseBotWorldConfig({
+          feedProviders: [{ type: nonGrokType, id: "grok" }],
+        }),
+      ).toThrow(/provider id "grok" is reserved for type "grok"/i);
+    }
+
+    expect(
+      parseBotWorldConfig({
+        feedProviders: [{ type: "grok", id: "grok" }],
+      }).feedProviders,
+    ).toEqual([{ type: "grok", id: "grok", label: "Grok Bot", enabled: true }]);
+
+    expect(
+      parseBotWorldConfig({
+        feedProviders: [{ type: "grok" }],
+      }).feedProviders,
+    ).toEqual([{ type: "grok", id: "grok", label: "Grok Bot", enabled: true }]);
   });
 });
 

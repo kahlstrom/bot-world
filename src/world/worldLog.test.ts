@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FakePanelButton, FakePanelDocument } from "../../test/support/fakePanelDom.ts";
 import type { BuildLogEntry } from "../server/buildLogStore.ts";
 import {
   DEFAULT_WORLD_LOG_MAX_ENTRIES,
@@ -7,192 +8,7 @@ import {
   formatBuildLogEntries,
   formatBuildLogEntry,
   formatBuildLogTimestamp,
-  type WorldLogDomButton,
-  type WorldLogDomDocument,
-  type WorldLogDomElement,
-  type WorldLogHost,
-  type WorldLogKeyEvent,
 } from "./worldLog.ts";
-
-class FakeLogElement implements WorldLogDomElement<FakeLogElement> {
-  readonly tagName: string;
-  id = "";
-  className = "";
-  hidden: boolean | string = false;
-  textContent: string | null = "";
-  parentNode: FakeLogElement | null = null;
-  readonly children: FakeLogElement[] = [];
-  readonly attributes = new Map<string, string>();
-  readonly keydownListeners = new Set<(event: WorldLogKeyEvent) => void>();
-
-  constructor(tagName: string) {
-    this.tagName = tagName.toLowerCase();
-  }
-
-  setAttribute(name: string, value: string): void {
-    this.attributes.set(name, value);
-  }
-
-  getAttribute(name: string): string | null {
-    return this.attributes.get(name) ?? null;
-  }
-
-  appendChild(node: FakeLogElement): FakeLogElement {
-    if (node.parentNode !== null) {
-      node.parentNode.removeChild(node);
-    }
-    node.parentNode = this;
-    this.children.push(node);
-    return node;
-  }
-
-  removeChild(node: FakeLogElement): FakeLogElement {
-    const idx = this.children.indexOf(node);
-    if (idx >= 0) {
-      this.children.splice(idx, 1);
-      node.parentNode = null;
-    }
-    return node;
-  }
-
-  addEventListener(type: "keydown", listener: (event: WorldLogKeyEvent) => void): void {
-    if (type === "keydown") {
-      this.keydownListeners.add(listener);
-    }
-  }
-
-  removeEventListener(type: "keydown", listener: (event: WorldLogKeyEvent) => void): void {
-    if (type === "keydown") {
-      this.keydownListeners.delete(listener);
-    }
-  }
-
-  dispatchKeyDown(key: string): { readonly defaultPrevented: boolean } {
-    let defaultPrevented = false;
-    const event: WorldLogKeyEvent = {
-      key,
-      preventDefault: () => {
-        defaultPrevented = true;
-      },
-    };
-    for (const listener of [...this.keydownListeners]) {
-      listener(event);
-    }
-    return { defaultPrevented };
-  }
-
-  findAll(predicate: (el: FakeLogElement) => boolean): FakeLogElement[] {
-    const matches: FakeLogElement[] = [];
-    const visit = (node: FakeLogElement): void => {
-      if (predicate(node)) {
-        matches.push(node);
-      }
-      for (const child of node.children) {
-        visit(child);
-      }
-    };
-    visit(this);
-    return matches;
-  }
-}
-
-class FakeLogButton extends FakeLogElement implements WorldLogDomButton<FakeLogElement> {
-  type = "button";
-  readonly clickListeners = new Set<() => void>();
-  private readonly doc: FakeLogDocument;
-
-  constructor(doc: FakeLogDocument) {
-    super("button");
-    this.doc = doc;
-  }
-
-  focus(): void {
-    this.doc.focusedElement = this;
-  }
-
-  private mutateListener(
-    op: "add" | "remove",
-    args:
-      | readonly [type: "click", listener: () => void]
-      | readonly [type: "keydown", listener: (event: WorldLogKeyEvent) => void],
-  ): void {
-    if (args[0] === "click") {
-      if (op === "add") {
-        this.clickListeners.add(args[1]);
-      } else {
-        this.clickListeners.delete(args[1]);
-      }
-      return;
-    }
-    if (op === "add") {
-      super.addEventListener("keydown", args[1]);
-    } else {
-      super.removeEventListener("keydown", args[1]);
-    }
-  }
-
-  override addEventListener(type: "click", listener: () => void): void;
-  override addEventListener(type: "keydown", listener: (event: WorldLogKeyEvent) => void): void;
-  override addEventListener(
-    ...args:
-      | readonly [type: "click", listener: () => void]
-      | readonly [type: "keydown", listener: (event: WorldLogKeyEvent) => void]
-  ): void {
-    this.mutateListener("add", args);
-  }
-
-  override removeEventListener(type: "click", listener: () => void): void;
-  override removeEventListener(type: "keydown", listener: (event: WorldLogKeyEvent) => void): void;
-  override removeEventListener(
-    ...args:
-      | readonly [type: "click", listener: () => void]
-      | readonly [type: "keydown", listener: (event: WorldLogKeyEvent) => void]
-  ): void {
-    this.mutateListener("remove", args);
-  }
-
-  click(): void {
-    for (const listener of [...this.clickListeners]) {
-      listener();
-    }
-  }
-}
-
-class FakeLogHost extends FakeLogElement implements WorldLogHost<FakeLogElement, FakeLogButton> {
-  readonly ownerDocument: FakeLogDocument;
-
-  constructor(doc: FakeLogDocument) {
-    super("body");
-    this.ownerDocument = doc;
-  }
-}
-
-class FakeLogDocument implements WorldLogDomDocument<FakeLogElement, FakeLogButton> {
-  readonly head = new FakeLogElement("head");
-  readonly body: FakeLogHost;
-  focusedElement: FakeLogElement | null = null;
-
-  constructor() {
-    this.body = new FakeLogHost(this);
-  }
-
-  createElement(tagName: "button"): FakeLogButton;
-  createElement(tagName: string): FakeLogElement;
-  createElement(tagName: string): FakeLogElement {
-    if (tagName.toLowerCase() === "button") {
-      return new FakeLogButton(this);
-    }
-    return new FakeLogElement(tagName);
-  }
-
-  getElementById(id: string): FakeLogElement | null {
-    return (
-      this.head.findAll((el) => el.id === id)[0] ??
-      this.body.findAll((el) => el.id === id)[0] ??
-      null
-    );
-  }
-}
 
 describe("build-log formatting helpers", () => {
   it("formats relative timestamps across seconds, minutes, hours, days, future skew, and non-finite inputs", () => {
@@ -370,7 +186,7 @@ describe("build-log formatting helpers", () => {
 
 describe("createWorldLogPanel DOM behavior", () => {
   it("mounts collapsed by default, toggles open/closed, renders entries newest first, refreshes timestamps, handles Escape, and cleans up", () => {
-    const doc = new FakeLogDocument();
+    const doc = new FakePanelDocument();
     const panel = createWorldLogPanel(doc.body);
 
     try {
@@ -386,7 +202,7 @@ describe("createWorldLogPanel DOM behavior", () => {
       const emptyEl = doc.body.findAll((el) => el.className === "bw-world-log-empty")[0];
       const listEl = doc.body.findAll((el) => el.className === "bw-world-log-list")[0];
 
-      if (!(toggleBtn instanceof FakeLogButton) || !(closeBtn instanceof FakeLogButton)) {
+      if (!(toggleBtn instanceof FakePanelButton) || !(closeBtn instanceof FakePanelButton)) {
         throw new Error("Expected toggle and close buttons");
       }
 
@@ -505,7 +321,7 @@ describe("createWorldLogPanel DOM behavior", () => {
   });
 
   it("supports initial hidden visibility and toggling visibility without allowing open while hidden", () => {
-    const doc = new FakeLogDocument();
+    const doc = new FakePanelDocument();
     const panel = createWorldLogPanel(doc.body, { visible: false });
 
     try {
@@ -515,7 +331,7 @@ describe("createWorldLogPanel DOM behavior", () => {
       const root = doc.body.children[0];
       const toggleBtn = doc.body.findAll((el) => el.className === "bw-world-log-toggle")[0];
       const section = doc.getElementById("bw-world-log-panel");
-      if (!(toggleBtn instanceof FakeLogButton)) {
+      if (!(toggleBtn instanceof FakePanelButton)) {
         throw new Error("Expected toggle button");
       }
 
@@ -548,5 +364,38 @@ describe("createWorldLogPanel DOM behavior", () => {
     } finally {
       panel.destroy();
     }
+  });
+
+  it("keeps plain names for single-provider rosters and appends provider tags when multiple providers are present", () => {
+    const singleProvider = buildBotNameLookup([
+      { id: "grok-1", name: "QA", provider: "grok", providerLabel: "Grok Bot" },
+      { id: "grok-2", name: "Ada", provider: "grok", providerLabel: "Grok Bot" },
+    ]);
+    expect(singleProvider.namesById.get("grok-1")).toBe("QA");
+    expect(singleProvider.namesById.get("grok-2")).toBe("Ada");
+
+    const multiProvider = buildBotNameLookup([
+      { id: "grok-1", name: "QA", provider: "grok", providerLabel: "Grok Bot" },
+      { id: "orca:qa-1", name: "QA", provider: "orca", providerLabel: "Orca" },
+      {
+        id: "openbot:agent-1",
+        name: "Ru'latrixia",
+        provider: "openbot",
+        providerLabel: "OpenBot",
+      },
+      { id: "hermes:default", name: "Hermes", provider: "hermes", providerLabel: "Hermes" },
+    ]);
+    expect(multiProvider.namesById.get("grok-1")).toBe("QA · Grok");
+    expect(multiProvider.namesById.get("orca:qa-1")).toBe("QA · Orca");
+    expect(multiProvider.namesById.get("openbot:agent-1")).toBe("Ru'latrixia · OpenBot");
+    expect(multiProvider.namesById.get("hermes:default")).toBe("Hermes");
+
+    // When two providers both have a bot literally named "Hermes", both stay disambiguated.
+    const collidingHermes = buildBotNameLookup([
+      { id: "grok-h", name: "Hermes", provider: "grok", providerLabel: "Grok Bot" },
+      { id: "hermes:default", name: "Hermes", provider: "hermes", providerLabel: "Hermes" },
+    ]);
+    expect(collidingHermes.namesById.get("grok-h")).toBe("Hermes · Grok");
+    expect(collidingHermes.namesById.get("hermes:default")).toBe("Hermes · Hermes");
   });
 });

@@ -5,34 +5,32 @@ import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import { clearTimeout, setTimeout } from "node:timers";
 import { URL, fileURLToPath } from "node:url";
-import { readActivity } from "../feed/activity.ts";
+import { DEFAULT_HEARTBEAT_MAX_AGE_MS } from "../feed/heartbeat.ts";
+import { mergeProviderSnapshots } from "../feed/mergeProviders.ts";
+import { isErrnoWithCode } from "../feed/persistence.ts";
 import {
-  DEFAULT_HEARTBEAT_MAX_AGE_MS,
-  DEFAULT_SESSIONS_DIR,
-  readAppHeartbeat,
-  sessionsDirForDataDir,
-} from "../feed/heartbeat.ts";
-import { readLiveJobs } from "../feed/jobs.ts";
+  formatPollError,
+  isValidProviderId,
+  type FeedProvider,
+  type ProviderBotAvatar,
+  type ProviderBotSnapshot,
+  type ProviderHealth,
+  type ProviderPollResult,
+} from "../feed/provider.ts";
+export type { ProviderHealth } from "../feed/provider.ts";
+import { createProvidersFromConfig } from "../feed/providerRegistry.ts";
 import {
-  DEFAULT_PERSISTENCE_DIR,
-  createFeedSliceCache,
-  isErrnoWithCode,
-  persistenceDirForDataDir,
-} from "../feed/persistence.ts";
-import { readRoster } from "../feed/roster.ts";
-import { readWeeklyUsage } from "../feed/usage.ts";
-import type { PrivacyPolicy, RosterBot } from "../feed/types.ts";
+  HttpPushValidationError,
+  isHttpPushProvider,
+  type HttpPushProvider,
+} from "../feed/providers/httpPushProvider.ts";
 import { resolveJobsDir } from "../jobs/registry.ts";
-import {
-  DEFAULT_STATE_THRESHOLDS,
-  computePackages,
-  computeStates,
-  type BotActivityKind,
-  type BotPeer,
-  type BotState,
-  type BotStateKind,
-  type WorldPackage,
-  type WorldUsage,
+import type {
+  BotActivityKind,
+  BotPeer,
+  BotStateKind,
+  WorldPackage,
+  WorldUsage,
 } from "../state/model.ts";
 export type { WorldPackage, WorldUsage } from "../state/model.ts";
 import {
@@ -94,6 +92,33 @@ import {
   DEFAULT_ORGANIC_OWNERSHIP_FILE,
   createOwnershipStore,
 } from "./organicOwnershipStore.ts";
+import {
+  DEFAULT_ORGANIC_SOCIAL_FILE,
+  MAX_SOCIAL_ENCOUNTERS,
+  MIN_SOCIAL_INTERVAL_MS,
+  SocialDailyCapError,
+  SocialMinIntervalError,
+  SocialRosterOnlyError,
+  SocialValidationError,
+  createSocialStore,
+} from "./socialStore.ts";
+import {
+  DEFAULT_SETTINGS_FILE,
+  SettingsValidationError,
+  buildEffectiveFeedProviders,
+  createSettingsStore,
+  isToggleableProviderType,
+  parseBotWorldSettingsPatch,
+  type BotWorldSettings,
+} from "./settingsStore.ts";
+import {
+  DEFAULT_SOCIAL_ENCOUNTERS_LIMIT,
+  OrganicSocialRequestError,
+  buildOrganicSocialOverview,
+  parseRecordSocialEncounterRequest,
+  recordOrganicSocialEncounter,
+  selectSocialCandidates,
+} from "./organicSocial.ts";
 import { createStaticFileHandler, type StaticFileHandler } from "./staticFiles.ts";
 import {
   DEFAULT_ORGANIC_TOWN_FILE,
@@ -114,11 +139,19 @@ const BUILD_LOG_ROUTE_PATH = "/api/build-log";
 const ORGANIC_CATALOG_ROUTE_PATH = "/api/organic/catalog";
 const ORGANIC_SUMMARY_ROUTE_PATH = "/api/organic/summary";
 const ORGANIC_ACTIONS_ROUTE_PATH = "/api/organic/actions";
+const ORGANIC_SOCIAL_ROUTE_PATH = "/api/organic/social";
+const ORGANIC_SOCIAL_CANDIDATES_ROUTE_PATH = "/api/organic/social/candidates";
+const ORGANIC_SOCIAL_ENCOUNTERS_ROUTE_PATH = "/api/organic/social/encounters";
+const PROVIDER_PUSH_ROUTE_PATH = "/api/providers/push";
+const SETTINGS_ROUTE_PATH = "/api/settings";
 const TOWN_ROUTE_PATH = "/api/town";
 const MAX_AVATAR_BODY_BYTES = 8 * 1024;
 const MAX_PERSONA_BODY_BYTES = 16 * 1024;
+const MAX_SETTINGS_BODY_BYTES = 16 * 1024;
 const MAX_TOWN_BODY_BYTES = 256 * 1024;
 const MAX_ORGANIC_ACTIONS_BODY_BYTES = 256 * 1024;
+const MAX_ORGANIC_SOCIAL_BODY_BYTES = 64 * 1024;
+const MAX_PROVIDER_PUSH_BODY_BYTES = 128 * 1024;
 const MAX_FALLBACK_BIND_ATTEMPTS = 16;
 
 type WorldMode = "classic" | "organic";
@@ -140,6 +173,8 @@ export interface StartServerOptions {
   readonly personasFile?: string;
   readonly buildLogFile?: string;
   readonly ownershipFile?: string;
+  readonly socialFile?: string;
+  readonly settingsFile?: string;
   readonly configFile?: string;
   readonly localConfigFile?: string;
   readonly reservedFallbackPorts?: readonly number[];
@@ -147,14 +182,11 @@ export interface StartServerOptions {
   readonly fallbackToFreePort?: boolean;
   readonly heartbeatMaxAgeMs?: number;
   readonly pollMs?: number;
+  readonly socialMinIntervalMs?: number;
+  readonly providers?: readonly FeedProvider[];
 }
 
-export interface WorldBotAvatar {
-  readonly color: string | null;
-  readonly shape: string | null;
-  readonly version: number | string | null;
-  readonly photoKey: string | null;
-}
+export type WorldBotAvatar = ProviderBotAvatar;
 
 export interface WorldBot {
   readonly id: string;
@@ -168,6 +200,8 @@ export interface WorldBot {
   readonly activity: BotActivityKind | null;
   readonly activitySince: number | null;
   readonly rosterOnly: boolean;
+  readonly provider?: string;
+  readonly providerLabel?: string;
 }
 
 export interface WorldSnapshot {
@@ -180,13 +214,17 @@ export interface WorldSnapshot {
   readonly usage?: WorldUsage | null;
   readonly mode?: WorldMode;
   readonly townRevision?: number;
+  readonly providers?: readonly ProviderHealth[];
 }
 
-type BaseWorldBot = Omit<WorldBot, "appearance">;
-
-interface BaseWorldSnapshot extends Omit<WorldSnapshot, "bots" | "usage" | "mode" | "townRevision"> {
-  readonly bots: readonly BaseWorldBot[];
+interface BaseWorldSnapshot {
+  readonly generatedAt: number;
+  readonly feedStale: boolean;
+  readonly error: string | null;
+  readonly bots: readonly ProviderBotSnapshot[];
+  readonly packages: readonly WorldPackage[];
   readonly usage: WorldUsage | null;
+  readonly providers: readonly ProviderHealth[];
 }
 
 export interface RunningServer {
@@ -226,6 +264,8 @@ function validateOptions(options: StartServerOptions): {
   readonly personasFile: string;
   readonly buildLogFile: string;
   readonly ownershipFile: string;
+  readonly socialFile: string;
+  readonly settingsFile: string;
   readonly configFile: string;
   readonly localConfigFile: string | null;
   readonly reservedFallbackPorts: ReadonlySet<number> | null;
@@ -233,6 +273,7 @@ function validateOptions(options: StartServerOptions): {
   readonly fallbackToFreePort: boolean;
   readonly heartbeatMaxAgeMs: number;
   readonly pollMs: number;
+  readonly socialMinIntervalMs: number;
 } {
   const mode = resolveWorldMode(options.mode);
   const host = options.host ?? DEFAULT_SERVER_HOST;
@@ -264,6 +305,11 @@ function validateOptions(options: StartServerOptions): {
     throw new Error(`Invalid heartbeatMaxAgeMs: expected non-negative finite number`);
   }
 
+  const socialMinIntervalMs = options.socialMinIntervalMs ?? MIN_SOCIAL_INTERVAL_MS;
+  if (!Number.isSafeInteger(socialMinIntervalMs) || socialMinIntervalMs < 0) {
+    throw new Error(`Invalid socialMinIntervalMs: expected non-negative integer`);
+  }
+
   return {
     mode,
     host,
@@ -280,6 +326,8 @@ function validateOptions(options: StartServerOptions): {
     personasFile: options.personasFile ?? DEFAULT_ORGANIC_PERSONAS_FILE,
     buildLogFile: options.buildLogFile ?? DEFAULT_ORGANIC_BUILD_LOG_FILE,
     ownershipFile: options.ownershipFile ?? DEFAULT_ORGANIC_OWNERSHIP_FILE,
+    socialFile: options.socialFile ?? DEFAULT_ORGANIC_SOCIAL_FILE,
+    settingsFile: options.settingsFile ?? DEFAULT_SETTINGS_FILE,
     configFile: options.configFile ?? DEFAULT_CONFIG_FILE,
     localConfigFile: options.localConfigFile ?? null,
     reservedFallbackPorts,
@@ -287,6 +335,7 @@ function validateOptions(options: StartServerOptions): {
     fallbackToFreePort,
     heartbeatMaxAgeMs,
     pollMs,
+    socialMinIntervalMs,
   };
 }
 
@@ -315,45 +364,6 @@ async function resolveReservedFallbackPorts(
     merged.add(port);
   }
   return merged;
-}
-
-function joinWorldBots(
-  roster: readonly RosterBot[],
-  states: readonly BotState[],
-  privacy: PrivacyPolicy,
-): BaseWorldBot[] {
-  const rosterById = new Map<string, RosterBot>();
-  for (const bot of roster) {
-    rosterById.set(bot.id, bot);
-  }
-
-  return states.map((botState) => {
-    const rosterBot = rosterById.get(botState.id);
-    return {
-      id: botState.id,
-      name: botState.name,
-      avatar: {
-        color: rosterBot?.avatarColor ?? null,
-        shape: rosterBot?.avatarShape ?? null,
-        version: rosterBot?.avatarVersion ?? null,
-        photoKey: rosterBot?.avatarPhotoKey ?? null,
-      },
-      state: botState.state,
-      since: botState.since,
-      lastActivityAt: rosterBot?.lastActivityAt ?? null,
-      peers: botState.peers,
-      activity: botState.activity,
-      activitySince: botState.activitySince,
-      rosterOnly: privacy.rosterOnly.has(botState.id),
-    };
-  });
-}
-
-function formatPollError(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message.length > 0 ? error.message : error.name;
-  }
-  return "Feed poll failed";
 }
 
 function buildAllowedHosts(port: number): ReadonlySet<string> {
@@ -480,18 +490,19 @@ function withAppearances(
     usage: baseSnapshot.usage,
     mode,
     townRevision,
+    providers: baseSnapshot.providers,
   };
 }
 
-function parseBuildLogLimit(rawLimit: string | null): number | null {
+function parsePositiveIntLimit(rawLimit: string | null, maxLimit: number): number | null {
   if (rawLimit === null) {
-    return MAX_BUILD_LOG_ENTRIES;
+    return maxLimit;
   }
   if (!/^\d+$/.test(rawLimit)) {
     return null;
   }
   const parsed = Number(rawLimit);
-  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > MAX_BUILD_LOG_ENTRIES) {
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > maxLimit) {
     return null;
   }
   return parsed;
@@ -734,16 +745,14 @@ export async function startServer(
   }
   // Fail loudly at startup if bot-world.config.json is malformed or has unknown keys.
   const worldConfig = await loadBotWorldConfig(serverOptions.configFile);
-  const cacheDir =
-    serverOptions.cacheDir ??
-    (worldConfig.grokBotDataDir !== null
-      ? persistenceDirForDataDir(worldConfig.grokBotDataDir)
-      : DEFAULT_PERSISTENCE_DIR);
-  const sessionsDir =
-    serverOptions.sessionsDir ??
-    (worldConfig.grokBotDataDir !== null
-      ? sessionsDirForDataDir(worldConfig.grokBotDataDir)
-      : DEFAULT_SESSIONS_DIR);
+  const settingsStore = createSettingsStore(serverOptions.settingsFile, {
+    defaultFeedProviders: worldConfig.feedProviders,
+  });
+  // Fail loudly at startup if bot-world.settings.json is malformed or violates schema.
+  const { settings: initialSettings, fromFile: settingsLoadedFromDisk } =
+    await settingsStore.readWithSource();
+  let currentSettings: BotWorldSettings = initialSettings;
+
   const jobsDir = serverOptions.jobsDir ?? resolveJobsDir();
   const staticHandler: StaticFileHandler | null =
     serverOptions.staticDir !== null ? await createStaticFileHandler(serverOptions.staticDir) : null;
@@ -760,6 +769,11 @@ export async function startServer(
           personaStore: createPersonaStore(serverOptions.personasFile),
           buildLogStore: createBuildLogStore(serverOptions.buildLogFile),
           ownershipStore: createOwnershipStore(serverOptions.ownershipFile),
+          socialStore: createSocialStore(serverOptions.socialFile, {
+            defaultDailyCap: initialSettings.social.dailyCap,
+            minIntervalMs: serverOptions.socialMinIntervalMs,
+            rosterOnlyIds: worldConfig.privacy.rosterOnly,
+          }),
           catalog: buildOrganicCatalog(),
         }
       : null;
@@ -772,6 +786,13 @@ export async function startServer(
     await organicRuntime.personaStore.readAll();
     await organicRuntime.buildLogStore.readAll();
     await organicRuntime.ownershipStore.readAll();
+    const initialSocialState = await organicRuntime.socialStore.readAll();
+    if (
+      settingsLoadedFromDisk &&
+      initialSocialState.dailyCap !== initialSettings.social.dailyCap
+    ) {
+      await organicRuntime.socialStore.setDailyCap(initialSettings.social.dailyCap);
+    }
   }
 
   let organicActionQueue: Promise<void> = Promise.resolve();
@@ -784,9 +805,70 @@ export async function startServer(
     return run;
   };
 
-  const sliceCache = createFeedSliceCache();
+  let settingsApplyQueue: Promise<void> = Promise.resolve();
+  const enqueueSettingsApply = <T>(task: () => Promise<T>): Promise<T> => {
+    const run = settingsApplyQueue.then(task);
+    settingsApplyQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
 
-  let hasGoodSnapshot = false;
+  const resolvePresentRoomTypes = async (
+    rosterIds: readonly string[],
+  ): Promise<ReadonlySet<string>> => {
+    const loadedTown = await townStore.load({ migrateWithBotIds: rosterIds });
+    const activeTownSpec = loadedTown.spec ?? defaultTownSpec();
+    return presentRoomTypesForSpec(activeTownSpec);
+  };
+
+  const providerFactoryOptions = {
+    grokBotDataDir: worldConfig.grokBotDataDir,
+    cacheDir: serverOptions.cacheDir,
+    sessionsDir: serverOptions.sessionsDir,
+    jobsDir,
+    privacy: worldConfig.privacy,
+    roles: worldConfig.roles,
+    heartbeatMaxAgeMs: serverOptions.heartbeatMaxAgeMs,
+    resolvePresentRoomTypes,
+  };
+
+  let providers: readonly FeedProvider[] =
+    options.providers ??
+    createProvidersFromConfig(
+      buildEffectiveFeedProviders(worldConfig.feedProviders, currentSettings.providers),
+      providerFactoryOptions,
+    );
+  let httpPushProviders: readonly HttpPushProvider[] = providers.filter(isHttpPushProvider);
+  let providerGeneration = 0;
+
+  const rebuildActiveProviders = (
+    nextProvidersSettings: BotWorldSettings["providers"],
+  ): void => {
+    if (options.providers !== undefined) {
+      providers = options.providers.filter((provider) =>
+        isToggleableProviderType(provider.type) ? nextProvidersSettings[provider.type] : true,
+      );
+    } else {
+      const existingHttpPushById = new Map<string, HttpPushProvider>(
+        httpPushProviders.map((provider) => [provider.id, provider]),
+      );
+      const effectiveConfigs = buildEffectiveFeedProviders(
+        worldConfig.feedProviders,
+        nextProvidersSettings,
+      );
+      providers = createProvidersFromConfig(effectiveConfigs, providerFactoryOptions).map(
+        (provider) =>
+          provider.type === "http-push"
+            ? (existingHttpPushById.get(provider.id) ?? provider)
+            : provider,
+      );
+    }
+    httpPushProviders = providers.filter(isHttpPushProvider);
+    providerGeneration += 1;
+  };
+
   let hasLoadedRoster = false;
   let snapshot: BaseWorldSnapshot = {
     generatedAt: Date.now(),
@@ -795,115 +877,74 @@ export async function startServer(
     bots: [],
     packages: [],
     usage: null,
+    providers: [],
   };
 
   let stopped = false;
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
   let inFlightPoll: Promise<void> | null = null;
 
-  const readWorldData = async (
-    roster: readonly RosterBot[],
+  const pollProviderSafely = async (
+    provider: FeedProvider,
     now: number,
-  ): Promise<{
-    readonly bots: BaseWorldBot[];
-    readonly packages: WorldPackage[];
-    readonly usage: WorldUsage | null;
-  }> => {
-    const ids = roster.map((bot) => bot.id);
-    const loadedTown = await townStore.load({ migrateWithBotIds: ids });
-    const activeTownSpec = loadedTown.spec ?? defaultTownSpec();
-    const presentRoomTypes = presentRoomTypesForSpec(activeTownSpec);
-    const [activity, usage, liveJobs] = await Promise.all([
-      readActivity(cacheDir, ids, sliceCache, worldConfig.privacy),
-      presentRoomTypes.has("usage-vault")
-        ? readWeeklyUsage(cacheDir, now, sliceCache)
-        : Promise.resolve(null),
-      readLiveJobs(jobsDir, roster, worldConfig.privacy, { now }),
-    ]);
-    const states = computeStates(
-      roster,
-      activity,
-      now,
-      DEFAULT_STATE_THRESHOLDS,
-      {
-        privacy: worldConfig.privacy,
-        roles: worldConfig.roles,
-        presentRoomTypes,
-      },
-      liveJobs,
-    );
-    const packages = presentRoomTypes.has("post-office")
-      ? computePackages(
-          roster,
-          activity,
-          now,
-          DEFAULT_STATE_THRESHOLDS,
-          worldConfig.privacy,
-        )
-      : [];
-    return {
-      bots: joinWorldBots(roster, states, worldConfig.privacy),
-      packages,
-      usage,
-    };
+  ): Promise<ProviderPollResult> => {
+    try {
+      return await provider.poll(now);
+    } catch (error) {
+      return {
+        bots: [],
+        rosterLoaded: false,
+        health: {
+          providerId: provider.id,
+          type: provider.type,
+          label: provider.label,
+          ok: false,
+          stale: true,
+          botCount: 0,
+          lastUpdatedAt: null,
+          error: formatPollError(error),
+        },
+      };
+    }
   };
 
   const pollOnce = async (): Promise<void> => {
-    try {
-      const now = Date.now();
-      const heartbeat = await readAppHeartbeat(
-        sessionsDir,
-        now,
-        serverOptions.heartbeatMaxAgeMs,
-      );
-
-      if (!heartbeat.fresh) {
-        if (hasGoodSnapshot || snapshot.bots.length > 0) {
-          snapshot = {
-            generatedAt: snapshot.generatedAt,
-            feedStale: true,
-            error: heartbeat.reason,
-            bots: snapshot.bots,
-            packages: snapshot.packages,
-            usage: snapshot.usage,
-          };
-          return;
-        }
-        const roster = await readRoster(cacheDir, sliceCache);
-        const { bots, packages, usage } = await readWorldData(roster, now);
-        snapshot = {
-          generatedAt: heartbeat.heartbeatAtMs ?? snapshot.generatedAt,
-          feedStale: true,
-          error: heartbeat.reason,
-          bots,
-          packages,
-          usage,
-        };
-        hasLoadedRoster = true;
+    const generation = providerGeneration;
+    const activeProviders = providers;
+    const now = Date.now();
+    if (activeProviders.length === 0) {
+      if (generation !== providerGeneration) {
         return;
       }
-
-      const roster = await readRoster(cacheDir, sliceCache);
-      const { bots, packages, usage } = await readWorldData(roster, now);
       snapshot = {
         generatedAt: now,
         feedStale: false,
         error: null,
-        bots,
-        packages,
-        usage,
-      };
-      hasGoodSnapshot = true;
-      hasLoadedRoster = true;
-    } catch (error) {
-      snapshot = {
-        generatedAt: hasGoodSnapshot ? snapshot.generatedAt : Date.now(),
-        feedStale: true,
-        error: formatPollError(error),
-        bots: snapshot.bots,
-        packages: snapshot.packages,
+        bots: [],
+        packages: [],
         usage: null,
+        providers: [],
       };
+      return;
+    }
+    const results = await Promise.all(
+      activeProviders.map((provider) => pollProviderSafely(provider, now)),
+    );
+    if (generation !== providerGeneration) {
+      return;
+    }
+    const merged = mergeProviderSnapshots(results, now);
+    snapshot = {
+      generatedAt: merged.generatedAt,
+      feedStale: merged.feedStale,
+      error: merged.error,
+      bots: merged.bots,
+      packages: merged.packages,
+      usage: merged.usage,
+      providers: merged.providers,
+    };
+    if (merged.rosterLoaded) {
+      hasLoadedRoster = true;
     }
   };
 
@@ -979,6 +1020,64 @@ export async function startServer(
         ),
         req.method === "HEAD",
       );
+      return;
+    }
+
+    if (pathname === SETTINGS_ROUTE_PATH) {
+      if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "PATCH") {
+        sendMethodNotAllowed(res, "GET, HEAD, PATCH");
+        return;
+      }
+
+      if (req.method === "GET" || req.method === "HEAD") {
+        const settings = await settingsStore.read();
+        sendJson(res, 200, settings, req.method === "HEAD");
+        return;
+      }
+
+      const bodyResult = await readJsonRequestBody(req, res, MAX_SETTINGS_BODY_BYTES);
+      if (!bodyResult.ok) {
+        return;
+      }
+
+      let validatedPatch: ReturnType<typeof parseBotWorldSettingsPatch>;
+      try {
+        validatedPatch = parseBotWorldSettingsPatch(bodyResult.value);
+      } catch (error) {
+        if (error instanceof SettingsValidationError) {
+          sendJson(res, 400, { error: error.message }, false);
+          return;
+        }
+        throw error;
+      }
+
+      const updated = await enqueueSettingsApply(async () => {
+        const previous = currentSettings;
+        const next = await settingsStore.patch(validatedPatch);
+        currentSettings = next;
+
+        if (validatedPatch.social !== undefined && organicRuntime !== null) {
+          await organicRuntime.socialStore.setDailyCap(next.social.dailyCap);
+        }
+
+        const providersChanged =
+          previous.providers.grok !== next.providers.grok ||
+          previous.providers.orca !== next.providers.orca ||
+          previous.providers.openbot !== next.providers.openbot ||
+          previous.providers.hermes !== next.providers.hermes;
+
+        if (
+          providersChanged ||
+          (validatedPatch.providers !== undefined && options.providers !== undefined)
+        ) {
+          rebuildActiveProviders(next.providers);
+          await refreshSnapshotNow();
+        }
+
+        return next;
+      });
+
+      sendJson(res, 200, updated, false);
       return;
     }
 
@@ -1114,7 +1213,10 @@ export async function startServer(
         return;
       }
 
-      const limit = parseBuildLogLimit(requestUrl?.searchParams.get("limit") ?? null);
+      const limit = parsePositiveIntLimit(
+        requestUrl?.searchParams.get("limit") ?? null,
+        MAX_BUILD_LOG_ENTRIES,
+      );
       if (limit === null) {
         sendJson(res, 400, { error: "Invalid limit parameter" }, req.method === "HEAD");
         return;
@@ -1161,7 +1263,9 @@ export async function startServer(
       }
       const rawLimit = requestUrl?.searchParams.get("limit") ?? null;
       const recentLogLimit =
-        rawLimit === null ? DEFAULT_SUMMARY_BUILD_LOG_LIMIT : parseBuildLogLimit(rawLimit);
+        rawLimit === null
+          ? DEFAULT_SUMMARY_BUILD_LOG_LIMIT
+          : parsePositiveIntLimit(rawLimit, MAX_BUILD_LOG_ENTRIES);
       if (recentLogLimit === null) {
         sendJson(res, 400, { error: "Invalid limit parameter" }, req.method === "HEAD");
         return;
@@ -1315,6 +1419,263 @@ export async function startServer(
       });
 
       sendJson(res, outcome.statusCode, outcome.body, false);
+      return;
+    }
+
+    const collectRosterOnlyIds = (): ReadonlySet<string> => {
+      const merged = new Set<string>(worldConfig.privacy.rosterOnly);
+      for (const bot of snapshot.bots) {
+        if (bot.rosterOnly) {
+          merged.add(bot.id);
+        }
+      }
+      return merged;
+    };
+
+    if (pathname === ORGANIC_SOCIAL_ROUTE_PATH) {
+      if (organicRuntime === null) {
+        sendOrganicOnlyError(res, req.method === "HEAD");
+        return;
+      }
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        sendMethodNotAllowed(res, "GET, HEAD");
+        return;
+      }
+      const rawLimit = requestUrl?.searchParams.get("limit") ?? null;
+      const recentEncountersLimit =
+        rawLimit === null
+          ? DEFAULT_SOCIAL_ENCOUNTERS_LIMIT
+          : parsePositiveIntLimit(rawLimit, MAX_SOCIAL_ENCOUNTERS);
+      if (recentEncountersLimit === null) {
+        sendJson(res, 400, { error: "Invalid limit parameter" }, req.method === "HEAD");
+        return;
+      }
+
+      const rosterOnlyIds = collectRosterOnlyIds();
+      const socialState = await organicRuntime.socialStore.readAll(rosterOnlyIds);
+      sendJson(
+        res,
+        200,
+        buildOrganicSocialOverview({
+          state: socialState,
+          rosterOnlyIds,
+          recentEncountersLimit,
+        }),
+        req.method === "HEAD",
+      );
+      return;
+    }
+
+    if (pathname === ORGANIC_SOCIAL_CANDIDATES_ROUTE_PATH) {
+      if (organicRuntime === null) {
+        sendOrganicOnlyError(res, req.method === "HEAD");
+        return;
+      }
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        sendMethodNotAllowed(res, "GET, HEAD");
+        return;
+      }
+
+      const rosterOnlyIds = collectRosterOnlyIds();
+      const [loadedTown, ownership, personas, socialState] = await Promise.all([
+        townStore.load(),
+        organicRuntime.ownershipStore.readAll(),
+        organicRuntime.personaStore.readAll(),
+        organicRuntime.socialStore.readAll(rosterOnlyIds),
+      ]);
+      const activeSpec = loadedTown.spec ?? BLANK_ORGANIC_TOWN_SPEC();
+      sendJson(
+        res,
+        200,
+        selectSocialCandidates({
+          spec: activeSpec,
+          ownership,
+          bots: snapshot.bots,
+          personas,
+          socialState,
+          rosterOnlyIds,
+          hasLoadedRoster,
+          minIntervalMs: serverOptions.socialMinIntervalMs,
+        }),
+        req.method === "HEAD",
+      );
+      return;
+    }
+
+    if (pathname === ORGANIC_SOCIAL_ENCOUNTERS_ROUTE_PATH) {
+      if (organicRuntime === null) {
+        sendOrganicOnlyError(res, false);
+        return;
+      }
+      if (req.method !== "POST") {
+        sendMethodNotAllowed(res, "POST");
+        return;
+      }
+      if (!hasLoadedRoster) {
+        sendJson(res, 503, { error: "Roster unavailable" }, false);
+        return;
+      }
+
+      const bodyResult = await readJsonRequestBody(req, res, MAX_ORGANIC_SOCIAL_BODY_BYTES);
+      if (!bodyResult.ok) {
+        return;
+      }
+
+      let parsedRequest: ReturnType<typeof parseRecordSocialEncounterRequest>;
+      try {
+        parsedRequest = parseRecordSocialEncounterRequest(bodyResult.value);
+      } catch (error) {
+        if (error instanceof OrganicSocialRequestError) {
+          sendJson(res, 400, { error: error.message }, false);
+          return;
+        }
+        throw error;
+      }
+
+      const { socialStore } = organicRuntime;
+      const outcome = await enqueueOrganicAction(async () => {
+        try {
+          const result = await recordOrganicSocialEncounter({
+            request: parsedRequest,
+            socialStore,
+            rosterBots: snapshot.bots,
+            rosterOnlyIds: worldConfig.privacy.rosterOnly,
+          });
+          return { statusCode: 200, body: result } as const;
+        } catch (error) {
+          if (error instanceof OrganicBotAccessError) {
+            return { statusCode: error.statusCode, body: { error: error.message } } as const;
+          }
+          if (error instanceof SocialRosterOnlyError) {
+            return { statusCode: 403, body: { error: error.message } } as const;
+          }
+          if (
+            error instanceof OrganicSocialRequestError ||
+            error instanceof SocialValidationError
+          ) {
+            return { statusCode: 400, body: { error: error.message } } as const;
+          }
+          if (error instanceof SocialDailyCapError) {
+            return {
+              statusCode: 429,
+              body: {
+                error: error.message,
+                dateKey: error.dateKey,
+                dailyCap: error.dailyCap,
+                usedToday: error.count,
+                remainingToday: 0,
+              },
+            } as const;
+          }
+          if (error instanceof SocialMinIntervalError) {
+            return {
+              statusCode: 429,
+              body: {
+                error: error.message,
+                lastEncounterAt: error.lastEncounterAt,
+                minIntervalMs: error.minIntervalMs,
+                retryAfterMs: error.retryAfterMs,
+              },
+            } as const;
+          }
+          throw error;
+        }
+      });
+
+      sendJson(res, outcome.statusCode, outcome.body, false);
+      return;
+    }
+
+    if (pathname === PROVIDER_PUSH_ROUTE_PATH) {
+      if (req.method !== "POST") {
+        sendMethodNotAllowed(res, "POST");
+        return;
+      }
+
+      if (httpPushProviders.length === 0) {
+        sendJson(res, 404, { error: "No http-push provider configured" }, false);
+        return;
+      }
+
+      const authHeader =
+        typeof req.headers.authorization === "string" ? req.headers.authorization : undefined;
+
+      if (httpPushProviders.length === 1) {
+        const onlyProvider = httpPushProviders[0];
+        if (onlyProvider !== undefined) {
+          const authResult = onlyProvider.authorize(authHeader);
+          if (!authResult.ok) {
+            sendJson(res, authResult.statusCode, { error: authResult.error }, false);
+            return;
+          }
+        }
+      }
+
+      const bodyResult = await readJsonRequestBody(req, res, MAX_PROVIDER_PUSH_BODY_BYTES);
+      if (!bodyResult.ok) {
+        return;
+      }
+
+      if (!isRecord(bodyResult.value)) {
+        sendJson(res, 400, { error: "Invalid push payload: expected JSON object" }, false);
+        return;
+      }
+
+      let targetProvider: HttpPushProvider | undefined;
+      const rawProviderId = bodyResult.value.provider;
+      if (rawProviderId !== undefined) {
+        if (typeof rawProviderId !== "string" || !isValidProviderId(rawProviderId)) {
+          sendJson(
+            res,
+            400,
+            { error: "Invalid push payload.provider: expected valid provider id" },
+            false,
+          );
+          return;
+        }
+        targetProvider = httpPushProviders.find((provider) => provider.id === rawProviderId);
+        if (targetProvider === undefined) {
+          sendJson(res, 404, { error: `Unknown http-push provider "${rawProviderId}"` }, false);
+          return;
+        }
+      } else if (httpPushProviders.length === 1) {
+        targetProvider = httpPushProviders[0];
+      } else {
+        sendJson(
+          res,
+          400,
+          { error: 'Multiple http-push providers configured; specify "provider" id' },
+          false,
+        );
+        return;
+      }
+
+      if (targetProvider === undefined) {
+        sendJson(res, 404, { error: "No http-push provider configured" }, false);
+        return;
+      }
+
+      if (httpPushProviders.length > 1) {
+        const authResult = targetProvider.authorize(authHeader);
+        if (!authResult.ok) {
+          sendJson(res, authResult.statusCode, { error: authResult.error }, false);
+          return;
+        }
+      }
+
+      let ingestResult: ReturnType<HttpPushProvider["ingest"]>;
+      try {
+        ingestResult = targetProvider.ingest(bodyResult.value, Date.now());
+      } catch (error) {
+        if (error instanceof HttpPushValidationError) {
+          sendJson(res, 400, { error: error.message }, false);
+          return;
+        }
+        throw error;
+      }
+
+      await refreshSnapshotNow();
+      sendJson(res, 200, { ok: true, count: ingestResult.count }, false);
       return;
     }
 

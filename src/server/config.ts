@@ -1,6 +1,14 @@
 import { isAbsolute, resolve } from "node:path";
 import { URL, fileURLToPath } from "node:url";
 import { readJsonObjectIfPresent } from "../feed/persistence.ts";
+import {
+  DEFAULT_PROVIDER_LABELS,
+  GROK_PROVIDER_ID,
+  MAX_PROVIDER_ID_LENGTH,
+  isFeedProviderType,
+  isValidProviderId,
+  type FeedProviderConfig,
+} from "../feed/provider.ts";
 import type { PrivacyPolicy } from "../feed/types.ts";
 import {
   AvatarValidationError,
@@ -28,15 +36,28 @@ export const RESERVED_PORTS_ENV_VAR = "BOT_WORLD_RESERVED_PORTS";
 /** Maximum allowed bot id length across config and HTTP routes. */
 export const MAX_BOT_ID_LENGTH = 256;
 const MAX_DATA_DIR_LENGTH = 4096;
+const MAX_PROVIDER_LABEL_LENGTH = 80;
+const MAX_TOKEN_ENV_LENGTH = 128;
+const TOKEN_ENV_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 const ALLOWED_TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([
   "privacy",
   "roles",
   "avatars",
   "grokBotDataDir",
+  "feedProviders",
 ]);
 const ALLOWED_PRIVACY_KEYS: ReadonlySet<string> = new Set(["rosterOnly"]);
 const ALLOWED_ROLES_KEYS: ReadonlySet<string> = new Set(["reviewer"]);
+const ALLOWED_FEED_PROVIDER_KEYS: ReadonlySet<string> = new Set([
+  "type",
+  "id",
+  "label",
+  "enabled",
+  "dataDir",
+  "tokenEnv",
+  "ttlMs",
+]);
 const ALLOWED_LOCAL_CONFIG_KEYS: ReadonlySet<string> = new Set(["reservedFallbackPorts"]);
 
 interface BotWorldConfig {
@@ -44,6 +65,7 @@ interface BotWorldConfig {
   readonly roles: StateRoles;
   readonly avatars: ReadonlyMap<string, PartialAvatarAppearance>;
   readonly grokBotDataDir: string | null;
+  readonly feedProviders: readonly FeedProviderConfig[];
 }
 
 interface BotWorldLocalConfig {
@@ -58,12 +80,24 @@ export class ConfigValidationError extends Error {
   }
 }
 
+function createDefaultFeedProviders(): readonly FeedProviderConfig[] {
+  return [
+    {
+      type: "grok",
+      id: GROK_PROVIDER_ID,
+      label: DEFAULT_PROVIDER_LABELS.grok,
+      enabled: true,
+    },
+  ];
+}
+
 function createDefaultBotWorldConfig(): BotWorldConfig {
   return {
     privacy: { rosterOnly: new Set() },
     roles: { reviewer: new Set() },
     avatars: new Map(),
     grokBotDataDir: null,
+    feedProviders: createDefaultFeedProviders(),
   };
 }
 
@@ -155,6 +189,27 @@ function parseAvatarsSection(raw: unknown): Map<string, PartialAvatarAppearance>
   return avatars;
 }
 
+function parseAbsoluteDataDir(raw: unknown, context: string): string {
+  if (typeof raw !== "string") {
+    throw new ConfigValidationError(`Invalid ${context}: expected absolute path string`);
+  }
+  if (raw.trim().length === 0) {
+    throw new ConfigValidationError(`Invalid ${context}: path must be non-empty`);
+  }
+  if (raw.includes("\0")) {
+    throw new ConfigValidationError(`Invalid ${context}: path must not contain NUL bytes`);
+  }
+  if (raw.length > MAX_DATA_DIR_LENGTH) {
+    throw new ConfigValidationError(
+      `Invalid ${context}: path exceeds ${MAX_DATA_DIR_LENGTH} characters`,
+    );
+  }
+  if (!isAbsolute(raw)) {
+    throw new ConfigValidationError(`Invalid ${context}: expected an absolute path`);
+  }
+  return raw;
+}
+
 function parseGrokBotDataDir(raw: unknown): string | null {
   if (raw === null) {
     return null;
@@ -164,33 +219,134 @@ function parseGrokBotDataDir(raw: unknown): string | null {
       "Invalid bot-world config.grokBotDataDir: expected absolute path string or null",
     );
   }
-  if (raw.trim().length === 0) {
+  return parseAbsoluteDataDir(raw, "bot-world config.grokBotDataDir");
+}
+
+function parseFeedProviderEntry(raw: unknown, index: number): FeedProviderConfig {
+  const context = `bot-world config.feedProviders[${index}]`;
+  if (!isRecord(raw)) {
+    throw new ConfigValidationError(`Invalid ${context}: expected JSON object`);
+  }
+  assertAllowedKeys(raw, ALLOWED_FEED_PROVIDER_KEYS, context);
+
+  if (!isFeedProviderType(raw.type)) {
     throw new ConfigValidationError(
-      "Invalid bot-world config.grokBotDataDir: path must be non-empty",
+      `Invalid ${context}.type: expected one of "grok", "orca", "openbot", "hermes", "http-push"`,
     );
   }
-  if (raw.includes("\0")) {
+  const type = raw.type;
+
+  let id: string = type;
+  if (Object.hasOwn(raw, "id")) {
+    if (typeof raw.id !== "string" || !isValidProviderId(raw.id)) {
+      throw new ConfigValidationError(
+        `Invalid ${context}.id: expected lowercase alphanumeric/hyphen string (1..${MAX_PROVIDER_ID_LENGTH} chars)`,
+      );
+    }
+    id = raw.id;
+  }
+  if (type !== "grok" && id === GROK_PROVIDER_ID) {
     throw new ConfigValidationError(
-      "Invalid bot-world config.grokBotDataDir: path must not contain NUL bytes",
+      `Invalid ${context}.id: provider id "${GROK_PROVIDER_ID}" is reserved for type "grok"`,
     );
   }
-  if (raw.length > MAX_DATA_DIR_LENGTH) {
-    throw new ConfigValidationError(
-      `Invalid bot-world config.grokBotDataDir: path exceeds ${MAX_DATA_DIR_LENGTH} characters`,
-    );
+
+  let label: string = DEFAULT_PROVIDER_LABELS[type];
+  if (Object.hasOwn(raw, "label")) {
+    if (
+      typeof raw.label !== "string" ||
+      raw.label.trim().length === 0 ||
+      raw.label.length > MAX_PROVIDER_LABEL_LENGTH
+    ) {
+      throw new ConfigValidationError(
+        `Invalid ${context}.label: expected non-empty string (max ${MAX_PROVIDER_LABEL_LENGTH} chars)`,
+      );
+    }
+    label = raw.label.trim();
   }
-  if (!isAbsolute(raw)) {
-    throw new ConfigValidationError(
-      "Invalid bot-world config.grokBotDataDir: expected an absolute path",
-    );
+
+  let enabled = true;
+  if (Object.hasOwn(raw, "enabled")) {
+    if (typeof raw.enabled !== "boolean") {
+      throw new ConfigValidationError(`Invalid ${context}.enabled: expected boolean`);
+    }
+    enabled = raw.enabled;
   }
-  return raw;
+
+  let dataDir: string | undefined;
+  if (Object.hasOwn(raw, "dataDir")) {
+    dataDir = parseAbsoluteDataDir(raw.dataDir, `${context}.dataDir`);
+  }
+
+  let tokenEnv: string | undefined;
+  if (Object.hasOwn(raw, "tokenEnv")) {
+    if (type !== "http-push") {
+      throw new ConfigValidationError(
+        `Invalid ${context}.tokenEnv: only supported for "http-push" providers`,
+      );
+    }
+    if (
+      typeof raw.tokenEnv !== "string" ||
+      raw.tokenEnv.length === 0 ||
+      raw.tokenEnv.length > MAX_TOKEN_ENV_LENGTH ||
+      !TOKEN_ENV_PATTERN.test(raw.tokenEnv)
+    ) {
+      throw new ConfigValidationError(
+        `Invalid ${context}.tokenEnv: expected valid environment variable name`,
+      );
+    }
+    tokenEnv = raw.tokenEnv;
+  }
+
+  let ttlMs: number | undefined;
+  if (Object.hasOwn(raw, "ttlMs")) {
+    if (type !== "http-push") {
+      throw new ConfigValidationError(
+        `Invalid ${context}.ttlMs: only supported for "http-push" providers`,
+      );
+    }
+    if (typeof raw.ttlMs !== "number" || !Number.isSafeInteger(raw.ttlMs) || raw.ttlMs <= 0) {
+      throw new ConfigValidationError(
+        `Invalid ${context}.ttlMs: expected positive integer milliseconds`,
+      );
+    }
+    ttlMs = raw.ttlMs;
+  }
+
+  return {
+    type,
+    id,
+    label,
+    enabled,
+    ...(dataDir !== undefined ? { dataDir } : {}),
+    ...(tokenEnv !== undefined ? { tokenEnv } : {}),
+    ...(ttlMs !== undefined ? { ttlMs } : {}),
+  };
+}
+
+function parseFeedProvidersSection(raw: unknown): readonly FeedProviderConfig[] {
+  if (!Array.isArray(raw)) {
+    throw new ConfigValidationError("Invalid bot-world config.feedProviders: expected array");
+  }
+  const providers: FeedProviderConfig[] = [];
+  const seenIds = new Set<string>();
+  for (let i = 0; i < raw.length; i += 1) {
+    const entry = parseFeedProviderEntry(raw[i], i);
+    if (seenIds.has(entry.id)) {
+      throw new ConfigValidationError(
+        `Invalid bot-world config.feedProviders[${i}].id: duplicate provider id "${entry.id}"`,
+      );
+    }
+    seenIds.add(entry.id);
+    providers.push(entry);
+  }
+  return providers;
 }
 
 /**
  * Validates and narrows an untrusted parsed value into a `BotWorldConfig`.
  * Rejects unknown keys at every level, invalid bot ids, invalid data dir overrides,
- * and invalid partial appearances.
+ * invalid feed providers, and invalid partial appearances.
  */
 export function parseBotWorldConfig(raw: unknown): BotWorldConfig {
   if (!isRecord(raw)) {
@@ -210,8 +366,11 @@ export function parseBotWorldConfig(raw: unknown): BotWorldConfig {
   const grokBotDataDir = Object.hasOwn(raw, "grokBotDataDir")
     ? parseGrokBotDataDir(raw.grokBotDataDir)
     : null;
+  const feedProviders = Object.hasOwn(raw, "feedProviders")
+    ? parseFeedProvidersSection(raw.feedProviders)
+    : createDefaultFeedProviders();
 
-  return { privacy, roles, avatars, grokBotDataDir };
+  return { privacy, roles, avatars, grokBotDataDir, feedProviders };
 }
 
 function hasErrorCode(error: unknown): boolean {

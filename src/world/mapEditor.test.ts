@@ -1315,7 +1315,7 @@ describe("createMapEditorPanel DOM behavior", () => {
       const styleEl = doc.getElementById("bot-world-map-editor-styles");
       expect(styleEl).not.toBeNull();
       const css = styleEl?.textContent ?? "";
-      expect(css).toMatch(/\.bw-map-toolbar\s*\{[^}]*right:\s*16px;[^}]*bottom:\s*10px;/s);
+      expect(css).toMatch(/\.bw-map-toolbar\s*\{[^}]*right:\s*56px;[^}]*bottom:\s*10px;/s);
       expect(css).not.toMatch(/\.bw-map-toolbar\s*\{[^}]*left:\s*292px;/s);
       expect(css).toMatch(
         /\.bw-map-editor\s*\{[^}]*max-height:\s*calc\(100vh - var\(--bw-footer-height, 0px\) - 32px\);/s,

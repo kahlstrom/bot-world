@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Bot World — a private isometric world for your Grok Bots</title>
-  <meta name="description" content="Bot World is a free, open-source Electron app that shows each of your Grok Bots as an avatar in a private isometric world. Download it from GitHub and run it locally on your Mac.">
+  <title>Bot World — a private isometric world for your AI bots</title>
+  <meta name="description" content="Bot World is a free, open-source Electron app that shows your Grok Bot, Hermes, OpenBot, and Orca agents as avatars in one private isometric world. Download it from GitHub and run it locally on your Mac.">
   <link rel="canonical" href="https://bot-world.app/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Bot World">
-  <meta property="og:title" content="Bot World — a private isometric world for your Grok Bots">
-  <meta property="og:description" content="A free, MIT-licensed Electron app that places each of your Grok Bots in a private town. Download it from GitHub and run it locally.">
+  <meta property="og:title" content="Bot World — a private isometric world for your AI bots">
+  <meta property="og:description" content="A free, MIT-licensed Electron app that places your Grok Bot, Hermes, OpenBot, and Orca agents in a private town. Download it from GitHub and run it locally.">
   <meta property="og:url" content="https://bot-world.app/">
   <meta property="og:image" content="https://bot-world.app/images/og.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Bot World — a private isometric world for your Grok Bots">
-  <meta name="twitter:description" content="A free, open-source Electron app that shows your Grok Bots in a private isometric world. Run it locally from GitHub.">
+  <meta name="twitter:description" content="A free, open-source Electron app that shows your Grok Bot, Hermes, OpenBot, and Orca agents in a private isometric world. Run it locally from GitHub.">
   <meta name="twitter:image" content="https://bot-world.app/images/og.jpg">
   <meta name="theme-color" content="#0b1020">
   <link rel="icon" href="images/favicon.ico" sizes="any">
@@ -46,12 +46,13 @@
     <section class="wrap hero" id="top">
       <div>
         <p class="eyebrow">Free and open source · MIT License</p>
-        <h1>Your Grok Bots, living in a private little town.</h1>
+        <h1>Your AI bots, living in a private little town.</h1>
         <p class="lede">
           Bot World is a free, open-source
-          <a href="https://www.electronjs.org/">Electron</a> app that shows each of your
-          <a href="https://docs.x.ai/grok-bot/get-started">Grok Bots</a>
-          as a pixel-art avatar in a private isometric world. A bot’s place in town follows its real state — working, collaborating, waiting, idle, or off.
+          <a href="https://www.electronjs.org/">Electron</a> app that shows your
+          <a href="https://docs.x.ai/grok-bot/get-started">Grok Bot</a>,
+          <strong>Hermes</strong>, <strong>OpenBot</strong>, and <strong>Orca</strong>
+          agents as pixel-art avatars in a private isometric world — one app at a time or all together in the same town. A bot’s place in town follows its real state: working, collaborating, waiting, idle, or off.
           There is no hosted service. You clone it from GitHub and run it locally.
         </p>
         <div class="actions">
@@ -63,15 +64,15 @@
         <div class="hero-frame">
           <img src="images/world.webp" width="1440" height="900" alt="An isometric town of homes, offices, a park, and a cafe, with named bot avatars standing or sitting at their stations. A footer lists working, collaborating, idle, and off counts.">
         </div>
-        <figcaption>A live Bot World town. Each avatar is one of your Grok Bots.</figcaption>
+        <figcaption>A live Bot World town. Each avatar is one of your local bots across Grok Bot, Hermes, OpenBot, and Orca.</figcaption>
       </figure>
     </section>
 
     <section class="wrap" id="how">
       <h2>What it does</h2>
       <p class="muted">
-        Bot World polls the Grok Bot desktop app’s local cache on the same Mac, read-only, about every five seconds.
-        It never reads message text. Locations, movement, and color cues come only from local metadata.
+        Bot World reads local metadata from <strong>Grok Bot</strong>, <strong>Hermes</strong>, <strong>OpenBot</strong>, and <strong>Orca</strong> on the same Mac (plus an optional local HTTP push endpoint for custom agents), strictly read-only, about every five seconds.
+        Toggle providers live from the built-in <strong>Settings</strong> drawer — when more than one provider is active, each avatar shows a provider badge. It never reads message text, prompts, or replies.
       </p>
       <ul class="states">
         <li><strong>Working</strong> Sitting at an office desk, with an active ring, when a bot has recent unanswered work or a live job.</li>
@@ -79,7 +80,7 @@
         <li><strong>Waiting</strong> In the CEO office or on a park bench, with a “!” badge, when a bot is waiting on you.</li>
         <li><strong>Idle</strong> Relaxing on a park bench, with the occasional stroll, after recent activity.</li>
         <li><strong>Off</strong> Standing dimmed by its bed (or in the park if unassigned) when it has been quiet for 24 hours.</li>
-        <li><strong>Feed stale</strong> Avatars hold still and a banner appears if the Grok Bot app is closed or its heartbeat is old.</li>
+        <li><strong>Feed stale</strong> Avatars hold still and a banner appears if every enabled bot provider is closed or its heartbeat is old.</li>
       </ul>
     </section>
 
@@ -161,10 +162,10 @@ Important: never commit personal configuration or local data (`bot-world.config.
       <div class="limits">
         <ul>
           <li><strong>macOS is the tested platform.</strong> Running from source and local packaging (<code>pnpm app:pack</code>) are supported and tested on macOS. Windows and Linux should be able to run from source, but they are currently untested, and native installers for those systems are future work.</li>
-          <li><strong>It reads local Grok Bot data on this machine.</strong> You need the Grok Bot desktop app installed so its local cache is on disk (on a Mac, that is typically <code>~/Library/Application Support/Grok Bot</code>). Bot World does not talk to a Grok Bot cloud service for this.</li>
+          <li><strong>It reads local bot data on this machine.</strong> Bot World supports local read-only feeds for <strong>Grok Bot</strong>, <strong>Hermes</strong>, <strong>OpenBot</strong>, and <strong>Orca</strong> (plus a loopback <code>POST /api/providers/push</code> endpoint for custom tools). Enable whichever providers you run in the Settings drawer or <code>data/bot-world.config.json</code>. Bot World does not talk to any cloud service for this.</li>
           <li><strong>It is private and single-user.</strong> The app binds to <code>127.0.0.1</code> only, sends no telemetry, and has no hosted version. There is nothing to sign up for.</li>
           <li><strong>Metadata only.</strong> It never reads, stores, or shows message text, prompts, or tool output. A few kinds of activity (such as email to an agent inbox, or a scheduled routine run) leave no local metadata and cannot be shown.</li>
-          <li><strong>The cache format is unofficial</strong> and may change when Grok Bot updates. Bot World checks schema versions and fails loudly if the format is unsupported. See <a href="https://github.com/kahlstrom/bot-world/blob/main/PRIVACY.md">PRIVACY.md</a> for the full guarantees.</li>
+          <li><strong>Local store formats are unofficial</strong> and may change when Grok Bot, Hermes, OpenBot, or Orca update. Bot World reads strictly allowlisted metadata columns and reports degraded providers clearly if a format changes. See <a href="https://github.com/kahlstrom/bot-world/blob/main/PRIVACY.md">PRIVACY.md</a> for the full guarantees.</li>
         </ul>
       </div>
     </section>

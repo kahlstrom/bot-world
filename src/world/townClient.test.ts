@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { withNoUnhandledRejections } from "../../test/support/rejectionHelpers.ts";
 import {
+  DEFAULT_BOT_WORLD_SETTINGS,
   createTownLoader,
   createTownRevisionSync,
   fetchBuildLog,
+  fetchOrganicSocial,
   fetchPersonas,
+  fetchSettings,
+  patchSettings,
   resetTown,
   saveTownSpec,
 } from "./townClient.ts";
@@ -704,5 +708,377 @@ describe("fetchPersonas and fetchBuildLog", () => {
     expect(await fetchBuildLog({ fetchImpl: badFetch, onError })).toEqual({ ok: false });
     expect(await fetchBuildLog({ fetchImpl: badFetch, onError })).toEqual({ ok: false });
     expect(onError).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("fetchOrganicSocial", () => {
+  const validSocialPayload = {
+    mode: "organic" as const,
+    generatedAt: 1_760_000_000_000,
+    dailyBudget: {
+      dateKey: "2026-12-21",
+      dailyCap: 3,
+      usedToday: 1,
+      remainingToday: 2,
+      lastEncounterAt: 1_759_999_990_000,
+      capReached: false,
+    },
+    bulletinPins: [
+      {
+        id: "pin-1",
+        createdAt: 1_759_999_990_000,
+        authorBotId: "bot-alpha",
+        regionLabel: "Park",
+        text: "Coffee meetup at dusk!",
+      },
+    ],
+    encounters: [
+      {
+        id: "enc-1",
+        timestamp: 1_759_999_990_000,
+        regionLabel: "Park",
+        participantIds: ["bot-alpha", "bot-beta"],
+        lines: [
+          { botId: "bot-alpha", text: "Lovely fountain work today." },
+          { botId: "bot-beta", text: "Thanks! Let's add benches." },
+        ],
+        trace: { type: "pin", pinId: "pin-1", count: 1, active: true },
+      },
+      {
+        id: "enc-2",
+        timestamp: 1_759_999_995_000,
+        participantIds: ["bot-alpha", "bot-beta"],
+        lines: [{ botId: "bot-beta", text: "Passing the lantern." }],
+        trace: "passed lantern",
+      },
+    ],
+    artifacts: [
+      {
+        id: "art-1",
+        name: "Brass Compass",
+        holderBotId: "bot-beta",
+        history: [
+          {
+            timestamp: 1_759_999_995_000,
+            botId: "bot-beta",
+            note: "Found near the park fountain",
+          },
+        ],
+      },
+    ],
+    gatherings: [
+      {
+        id: "gath-1",
+        createdAt: 1_759_999_900_000,
+        expiresAt: 1_760_003_600_000,
+        hostBotId: "bot-alpha",
+        regionLabel: "Park",
+        title: "Tea in the Park",
+        invitedBotIds: ["bot-beta"],
+      },
+    ],
+    relationshipTags: [
+      {
+        id: "tag-1",
+        pairKey: "bot-alpha::bot-beta",
+        botIds: ["bot-alpha", "bot-beta"] as const,
+        tag: "fellow town planners",
+        updatedAt: 1_759_999_990_000,
+      },
+    ],
+  };
+
+  it("fetches and parses /api/organic/social with optional limit query param", async () => {
+    const okFetch = vi.fn<typeof fetch>().mockResolvedValue(makeJsonResponse(validSocialPayload));
+    const result = await fetchOrganicSocial({ fetchImpl: okFetch });
+
+    expect(okFetch).toHaveBeenCalledWith("/api/organic/social", { cache: "no-store" });
+    expect(result).toEqual({ ok: true, overview: validSocialPayload });
+
+    const limitedFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        makeJsonResponse({
+          ...validSocialPayload,
+          dailyBudget: { ...validSocialPayload.dailyBudget, lastEncounterAt: null },
+          bulletinPins: [],
+          encounters: [],
+          artifacts: [],
+          gatherings: [],
+          relationshipTags: [],
+        }),
+      );
+    const limitedResult = await fetchOrganicSocial({ fetchImpl: limitedFetch, limit: 10 });
+    expect(limitedFetch).toHaveBeenCalledWith("/api/organic/social?limit=10", { cache: "no-store" });
+    expect(limitedResult.ok).toBe(true);
+    if (limitedResult.ok) {
+      expect(limitedResult.overview.dailyBudget.lastEncounterAt).toBeNull();
+      expect(limitedResult.overview.encounters).toEqual([]);
+    }
+  });
+
+  it("returns { ok: false } and reports onError on HTTP, network, or schema errors", async () => {
+    const onError = vi.fn();
+    const badFetch = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce(new Response("classic mode", { status: 404 }))
+      .mockResolvedValueOnce(makeJsonResponse({ ...validSocialPayload, mode: "classic" }))
+      .mockResolvedValueOnce(
+        makeJsonResponse({
+          ...validSocialPayload,
+          dailyBudget: { ...validSocialPayload.dailyBudget, capReached: "yes" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        makeJsonResponse({
+          ...validSocialPayload,
+          encounters: [{ id: "e", timestamp: 1, participantIds: ["a"], lines: [{ botId: "", text: "hi" }] }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        makeJsonResponse({
+          ...validSocialPayload,
+          relationshipTags: [
+            { id: "t", pairKey: "a::b", botIds: ["only-one"], tag: "buds", updatedAt: 1 },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        makeJsonResponse({
+          ...validSocialPayload,
+          artifacts: [{ id: "a", name: "Bell", holderBotId: "bot-a", history: "bad" }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        makeJsonResponse({
+          ...validSocialPayload,
+          gatherings: [{ id: "g", createdAt: 1, expiresAt: -1, hostBotId: "a", regionLabel: "Park", title: "Hi", invitedBotIds: [] }],
+        }),
+      );
+
+    for (let i = 0; i < 8; i += 1) {
+      expect(await fetchOrganicSocial({ fetchImpl: badFetch, onError })).toEqual({ ok: false });
+    }
+    expect(onError).toHaveBeenCalledTimes(8);
+  });
+});
+
+describe("default globalThis.fetch receiver binding", () => {
+  it("invokes globalThis.fetch with globalThis receiver (never an options object) across all client helpers", async () => {
+    const defaultSpec = DEFAULT_TOWN_SPEC();
+    const emptyOrganicSocial = {
+      mode: "organic" as const,
+      generatedAt: 1_760_000_000_000,
+      dailyBudget: {
+        dateKey: "2026-12-21",
+        dailyCap: 3,
+        usedToday: 0,
+        remainingToday: 3,
+        lastEncounterAt: null,
+        capReached: false,
+      },
+      bulletinPins: [],
+      encounters: [],
+      artifacts: [],
+      gatherings: [],
+      relationshipTags: [],
+    };
+    const calls: { readonly receiver: unknown; readonly url: string }[] = [];
+
+    const strictWindowFetch: typeof fetch = async function (this: unknown, input) {
+      if (this !== globalThis && this !== undefined) {
+        throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+      }
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      calls.push({ receiver: this, url });
+
+      if (url === "/api/town") {
+        return makeJsonResponse({ spec: defaultSpec, source: "saved", error: null });
+      }
+      if (url === "/api/personas") {
+        return makeJsonResponse({});
+      }
+      if (url.startsWith("/api/build-log")) {
+        return makeJsonResponse([]);
+      }
+      if (url.startsWith("/api/organic/social")) {
+        return makeJsonResponse(emptyOrganicSocial);
+      }
+      if (url === "/api/settings") {
+        return makeJsonResponse(DEFAULT_BOT_WORLD_SETTINGS);
+      }
+      return new Response("Not found", { status: 404 });
+    };
+
+    vi.stubGlobal("fetch", strictWindowFetch);
+    try {
+      const onError = vi.fn();
+      const setTownSpec = vi.fn<(spec: AnyTownSpec | null) => void>();
+      const setTownLoadWarning = vi.fn<(visible: boolean) => void>();
+      const loader = createTownLoader({ setTownSpec, setTownLoadWarning }, { onError });
+
+      const loaded = await loader.reloadTown();
+      expect(loaded).toEqual({ kind: "saved", spec: defaultSpec, warning: false });
+
+      const liveLoaded = await loader.reloadTownLive();
+      expect(liveLoaded).toEqual({
+        status: "applied",
+        result: { kind: "saved", spec: defaultSpec, warning: false },
+      });
+
+      const saved = await saveTownSpec(defaultSpec);
+      expect(saved).toEqual(defaultSpec);
+
+      const reset = await resetTown();
+      expect(reset).toEqual(defaultSpec);
+
+      const personas = await fetchPersonas({ onError });
+      expect(personas.ok).toBe(true);
+
+      const buildLog = await fetchBuildLog({ onError });
+      expect(buildLog).toEqual({ ok: true, entries: [] });
+
+      const organicSocial = await fetchOrganicSocial({ onError });
+      expect(organicSocial).toEqual({ ok: true, overview: emptyOrganicSocial });
+
+      const explicitNativeFetch = await fetchOrganicSocial({
+        fetchImpl: globalThis.fetch,
+        onError,
+      });
+      expect(explicitNativeFetch).toEqual({ ok: true, overview: emptyOrganicSocial });
+
+      const loadedSettings = await fetchSettings({ onError });
+      expect(loadedSettings).toEqual({ ok: true, settings: DEFAULT_BOT_WORLD_SETTINGS });
+
+      const patchedSettings = await patchSettings({ social: { dailyCap: 12 } });
+      expect(patchedSettings).toEqual(DEFAULT_BOT_WORLD_SETTINGS);
+
+      expect(onError).not.toHaveBeenCalled();
+      expect(calls).toHaveLength(10);
+      for (const call of calls) {
+        expect(call.receiver).toBe(globalThis);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("fetchSettings and patchSettings", () => {
+  const validSettings = {
+    providers: {
+      grok: true,
+      orca: true,
+      openbot: false,
+      hermes: true,
+    },
+    social: {
+      dailyCap: 24,
+    },
+    hud: {
+      showWorldLog: true,
+      showTownSocial: false,
+    },
+  };
+
+  it("fetches and validates GET /api/settings", async () => {
+    const okFetch = vi.fn<typeof fetch>().mockResolvedValue(makeJsonResponse(validSettings));
+    const result = await fetchSettings({ fetchImpl: okFetch });
+
+    expect(okFetch).toHaveBeenCalledWith("/api/settings", { cache: "no-store" });
+    expect(result).toEqual({ ok: true, settings: validSettings });
+
+    // Boundary dailyCap values 0 and 288 are accepted.
+    const boundaryFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(makeJsonResponse({ ...validSettings, social: { dailyCap: 0 } }))
+      .mockResolvedValueOnce(makeJsonResponse({ ...validSettings, social: { dailyCap: 288 } }));
+    expect(await fetchSettings({ fetchImpl: boundaryFetch })).toEqual({
+      ok: true,
+      settings: { ...validSettings, social: { dailyCap: 0 } },
+    });
+    expect(await fetchSettings({ fetchImpl: boundaryFetch })).toEqual({
+      ok: true,
+      settings: { ...validSettings, social: { dailyCap: 288 } },
+    });
+  });
+
+  it("returns { ok: false } and reports onError on HTTP, network, or malformed settings responses", async () => {
+    const onError = vi.fn();
+    const badFetch = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(new Response("boom", { status: 500 }))
+      .mockResolvedValueOnce(makeJsonResponse(null))
+      .mockResolvedValueOnce(makeJsonResponse({ ...validSettings, providers: "bad" }))
+      .mockResolvedValueOnce(
+        makeJsonResponse({
+          ...validSettings,
+          providers: { ...validSettings.providers, orca: "yes" },
+        }),
+      )
+      .mockResolvedValueOnce(makeJsonResponse({ ...validSettings, social: { dailyCap: -1 } }))
+      .mockResolvedValueOnce(makeJsonResponse({ ...validSettings, social: { dailyCap: 289 } }))
+      .mockResolvedValueOnce(makeJsonResponse({ ...validSettings, social: { dailyCap: 1.5 } }))
+      .mockResolvedValueOnce(
+        makeJsonResponse({
+          ...validSettings,
+          hud: { showWorldLog: false, showTownSocial: 1 },
+        }),
+      );
+
+    for (let i = 0; i < 9; i += 1) {
+      expect(await fetchSettings({ fetchImpl: badFetch, onError })).toEqual({ ok: false });
+    }
+    expect(onError).toHaveBeenCalledTimes(9);
+  });
+
+  it("sends PATCH /api/settings with JSON body and returns validated settings", async () => {
+    const fetchSpy = vi.fn<typeof fetch>().mockResolvedValue(makeJsonResponse(validSettings));
+    const patch = {
+      providers: { orca: true },
+      social: { dailyCap: 24 },
+      hud: { showWorldLog: true },
+    };
+
+    const result = await patchSettings(patch, { fetchImpl: fetchSpy });
+
+    expect(result).toEqual(validSettings);
+    expect(fetchSpy).toHaveBeenCalledWith("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+  });
+
+  it("surfaces server error messages and rejects invalid responses from PATCH /api/settings", async () => {
+    const jsonErrorFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(makeJsonResponse({ error: "Invalid dailyCap" }, 400));
+    await expect(
+      patchSettings({ social: { dailyCap: 999 } }, { fetchImpl: jsonErrorFetch }),
+    ).rejects.toThrow("Invalid dailyCap");
+
+    const plainErrorFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response("Server error", { status: 503 }));
+    await expect(
+      patchSettings({ hud: { showWorldLog: true } }, { fetchImpl: plainErrorFetch }),
+    ).rejects.toThrow("Settings update failed (HTTP 503)");
+
+    const badJsonFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response("not-json", { status: 200 }));
+    await expect(
+      patchSettings({ hud: { showWorldLog: true } }, { fetchImpl: badJsonFetch }),
+    ).rejects.toThrow("Invalid server response");
+
+    const invalidShapeFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(makeJsonResponse({ ...validSettings, social: { dailyCap: 500 } }));
+    await expect(
+      patchSettings({ social: { dailyCap: 12 } }, { fetchImpl: invalidShapeFetch }),
+    ).rejects.toThrow("Invalid server response");
   });
 });

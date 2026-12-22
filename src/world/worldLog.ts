@@ -38,6 +38,8 @@ interface WorldLogBotIdentity {
   readonly id: string;
   readonly name: string;
   readonly rosterOnly?: boolean;
+  readonly provider?: string;
+  readonly providerLabel?: string;
 }
 
 interface WorldLogUpdateInput {
@@ -141,19 +143,111 @@ function formatIsoTimestamp(timestampMs: number): string {
   return new Date(timestampMs).toISOString();
 }
 
-/** Builds a name map and roster-only id set from a list of roster bots. */
+const DEFAULT_PROVIDER_BUCKET = "__default__";
+
+/**
+ * Returns true when `bots` contains entries from more than one distinct feed provider.
+ * Single-provider snapshots (including Grok-only or legacy snapshots without `provider`) return false.
+ */
+export function hasMultipleProviders(
+  bots: readonly { readonly provider?: string }[],
+): boolean {
+  const seen = new Set<string>();
+  for (const bot of bots) {
+    const providerId = bot.provider?.trim();
+    seen.add(providerId !== undefined && providerId.length > 0 ? providerId : DEFAULT_PROVIDER_BUCKET);
+    if (seen.size > 1) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Collects lowercased trimmed display names shared by more than one bot. */
+export function collectDuplicateBotNames(
+  bots: readonly { readonly name: string }[],
+): ReadonlySet<string> {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const bot of bots) {
+    const normalized = bot.name.trim().toLowerCase();
+    if (normalized.length === 0) {
+      continue;
+    }
+    if (seen.has(normalized)) {
+      duplicates.add(normalized);
+    } else {
+      seen.add(normalized);
+    }
+  }
+  return duplicates;
+}
+
+/** Formats a compact display tag for a bot's feed provider (e.g. `"Grok"`, `"Orca"`, `"OpenBot"`). */
+function formatShortProviderTag(bot: {
+  readonly provider?: string;
+  readonly providerLabel?: string;
+}): string | null {
+  const rawLabel = bot.providerLabel?.trim();
+  if (rawLabel !== undefined && rawLabel.length > 0) {
+    return rawLabel === "Grok Bot" ? "Grok" : rawLabel;
+  }
+  const rawProvider = bot.provider?.trim();
+  if (rawProvider !== undefined && rawProvider.length > 0) {
+    return rawProvider === "grok" ? "Grok" : rawProvider;
+  }
+  return null;
+}
+
+/**
+ * Resolves the compact provider tag to display for a bot when multiple providers
+ * are active. Returns `null` in single-provider worlds or when the bot's unique
+ * display name already equals its provider tag (e.g. `"Hermes"`).
+ */
+export function resolveBotProviderTag(
+  bot: { readonly name: string; readonly provider?: string; readonly providerLabel?: string },
+  multiProvider: boolean,
+  duplicateNames?: ReadonlySet<string>,
+): string | null {
+  if (!multiProvider) {
+    return null;
+  }
+  const tag = formatShortProviderTag(bot);
+  if (tag === null) {
+    return null;
+  }
+  const normalizedName = bot.name.trim().toLowerCase();
+  if (
+    normalizedName === tag.toLowerCase() &&
+    (duplicateNames === undefined || !duplicateNames.has(normalizedName))
+  ) {
+    return null;
+  }
+  return tag;
+}
+
+/**
+ * Builds a name map and roster-only id set from a list of roster bots.
+ * When bots span multiple distinct providers, appends a compact ` · <Provider>` suffix
+ * so cross-provider logs and social encounters remain unambiguous.
+ */
 export function buildBotNameLookup(
-  bots: readonly Pick<WorldBot, "id" | "name" | "rosterOnly">[] | readonly WorldLogBotIdentity[],
+  bots:
+    | readonly Pick<WorldBot, "id" | "name" | "rosterOnly" | "provider" | "providerLabel">[]
+    | readonly WorldLogBotIdentity[],
 ): {
   readonly namesById: ReadonlyMap<string, string>;
   readonly rosterOnlyIds: ReadonlySet<string>;
 } {
+  const multiProvider = hasMultipleProviders(bots);
+  const duplicateNames = multiProvider ? collectDuplicateBotNames(bots) : undefined;
   const namesById = new Map<string, string>();
   const rosterOnlyIds = new Set<string>();
   for (const bot of bots) {
     const trimmed = bot.name.trim();
     if (trimmed.length > 0) {
-      namesById.set(bot.id, trimmed);
+      const providerTag = resolveBotProviderTag(bot, multiProvider, duplicateNames);
+      namesById.set(bot.id, providerTag !== null ? `${trimmed} · ${providerTag}` : trimmed);
     }
     if (bot.rosterOnly === true) {
       rosterOnlyIds.add(bot.id);

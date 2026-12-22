@@ -121,7 +121,7 @@ function getMarkerGraphics(
   if (!(root instanceof Container)) {
     throw new Error("Expected root Container");
   }
-  const sceneLayer = root.children[2];
+  const sceneLayer = root.children.find((child) => child.label === "scene-layer");
   if (!(sceneLayer instanceof Container)) {
     throw new Error("Expected sceneLayer Container");
   }

@@ -1948,4 +1948,221 @@ describe("placeBots object-station selection", () => {
       );
     });
   });
+
+  describe("organic social gathering pull", () => {
+    const buildGatheringSpec = () =>
+      validateFreeformTownSpec({
+        cols: 22,
+        rows: 16,
+        floors: [
+          ...fillFloorRect(1, 1, 7, 6, "grass"),
+          ...fillFloorRect(10, 1, 8, 6, "plaza"),
+          ...fillFloorRect(1, 9, 8, 5, "office-carpet"),
+        ],
+        wallEdges: [],
+        doors: [{ x: 4, y: 9, edge: "north" }],
+        items: [
+          // Park lounge benches (default idle lounging target)
+          {
+            id: "park-bench-1",
+            kind: "bench-seat",
+            origin: { x: 2, y: 2 },
+            footprint: { width: 1, height: 1 },
+            facing: "south",
+          },
+          {
+            id: "park-bench-2",
+            kind: "bench-seat",
+            origin: { x: 4, y: 2 },
+            footprint: { width: 1, height: 1 },
+            facing: "south",
+          },
+          {
+            id: "park-bench-3",
+            kind: "bench-seat",
+            origin: { x: 6, y: 2 },
+            footprint: { width: 1, height: 1 },
+            facing: "south",
+          },
+          // Office desk & café table for working/activity checks
+          {
+            id: "office-desk-1",
+            kind: "desk",
+            origin: { x: 3, y: 10 },
+            footprint: { width: 1, height: 1 },
+            facing: "west",
+          },
+          {
+            id: "office-cafe-table",
+            kind: "cafe-table",
+            origin: { x: 6, y: 11 },
+            footprint: { width: 1, height: 1 },
+            facing: "south",
+          },
+          // Assigned bench inside Sun Plaza to verify gathering never steals another bot's assigned station
+          {
+            id: "reserved-plaza-bench",
+            kind: "bench-seat",
+            origin: { x: 11, y: 2 },
+            footprint: { width: 1, height: 1 },
+            facing: "south",
+            assignedBotId: "bot-sleeper",
+          },
+        ],
+        regions: [
+          {
+            id: "park-region",
+            label: "North Park",
+            roomType: "park",
+            rect: { x: 1, y: 1, width: 7, height: 6 },
+          },
+          {
+            id: "plaza-region",
+            label: "Sun Plaza",
+            rect: { x: 10, y: 1, width: 8, height: 6 },
+          },
+          {
+            id: "office-region",
+            label: "Office",
+            roomType: "office-desks",
+            rect: { x: 1, y: 9, width: 8, height: 5 },
+          },
+        ],
+      });
+
+    it("steers idle non-roster-only host and invited bots to the gathering region instead of random lounging", () => {
+      const layout = createWorldLayoutFromTownMap(compileFreeformTownSpec(buildGatheringSpec()));
+      const nowMs = 1_760_000_000_000;
+      const plazaRect = { x: 10, y: 1, width: 8, height: 6 };
+      const inPlaza = (tile: TileCoord): boolean =>
+        tile.x >= plazaRect.x &&
+        tile.x < plazaRect.x + plazaRect.width &&
+        tile.y >= plazaRect.y &&
+        tile.y < plazaRect.y + plazaRect.height;
+
+      const bots: PlaceableBot[] = [
+        makeBot("bot-host", "idle"),
+        makeBot("bot-guest", "idle"),
+        makeBot("bot-other", "idle"),
+        makeBot("bot-working-guest", "working"),
+        makeBot("bot-cafe-guest", "idle", [], "cafe"),
+        makeBot("bot-notebook", "idle", [], null, true),
+      ];
+
+      // Start everyone on park benches outside Sun Plaza to confirm gathering pull overrides Pass 2 stay-on-bench.
+      const currentTiles = new Map<string, TileCoord>([
+        ["bot-host", { x: 2, y: 2 }],
+        ["bot-guest", { x: 4, y: 2 }],
+      ]);
+
+      const placed = placeBots(bots, layout, {
+        currentTiles,
+        nowMs,
+        gatherings: [
+          {
+            id: "g-1",
+            createdAt: nowMs - 10_000,
+            expiresAt: nowMs + 60_000,
+            hostBotId: "bot-host",
+            regionLabel: "  sun plaza  ",
+            invitedBotIds: ["bot-guest", "bot-working-guest", "bot-cafe-guest", "bot-notebook"],
+          },
+        ],
+      });
+
+      const hostTile = mustFind(placed, (p) => p.bot.id === "bot-host", "host").tile;
+      const guestTile = mustFind(placed, (p) => p.bot.id === "bot-guest", "guest").tile;
+      const otherTile = mustFind(placed, (p) => p.bot.id === "bot-other", "other").tile;
+      const workingTile = mustFind(placed, (p) => p.bot.id === "bot-working-guest", "working").tile;
+      const cafeTile = mustFind(placed, (p) => p.bot.id === "bot-cafe-guest", "cafe").tile;
+      const notebookTile = mustFind(placed, (p) => p.bot.id === "bot-notebook", "notebook").tile;
+
+      expect(inPlaza(hostTile)).toBe(true);
+      expect(inPlaza(guestTile)).toBe(true);
+      expect(tileKey(hostTile)).not.toBe(tileKey(guestTile));
+
+      // Neither gathered bot may steal bot-sleeper's assigned bench inside Sun Plaza.
+      const sleeperBench = mustFind(
+        layout.stations,
+        (s) => s.assignedBotId === "bot-sleeper",
+        "sleeper bench",
+      ).tile;
+      expect(tileKey(hostTile)).not.toBe(tileKey(sleeperBench));
+      expect(tileKey(guestTile)).not.toBe(tileKey(sleeperBench));
+
+      // Non-invited idle bot, working invitee, civic-visit invitee, and rosterOnly Notebook stay out of gathering pull.
+      expect(inPlaza(otherTile)).toBe(false);
+      expect(inPlaza(workingTile)).toBe(false);
+      expect(inPlaza(cafeTile)).toBe(false);
+      expect(inPlaza(notebookTile)).toBe(false);
+
+      // Re-running with bots already inside Sun Plaza keeps them on their exact gathering tiles (fixed point).
+      const nextPlaced = placeBots(bots, layout, {
+        currentTiles: new Map<string, TileCoord>([
+          ["bot-host", hostTile],
+          ["bot-guest", guestTile],
+        ]),
+        nowMs: nowMs + 5_000,
+        gatherings: [
+          {
+            id: "g-1",
+            createdAt: nowMs - 10_000,
+            expiresAt: nowMs + 60_000,
+            hostBotId: "bot-host",
+            regionLabel: "Sun Plaza",
+            invitedBotIds: ["bot-guest", "bot-working-guest", "bot-cafe-guest", "bot-notebook"],
+          },
+        ],
+      });
+      expect(mustFind(nextPlaced, (p) => p.bot.id === "bot-host", "host 2").tile).toEqual(hostTile);
+      expect(mustFind(nextPlaced, (p) => p.bot.id === "bot-guest", "guest 2").tile).toEqual(
+        guestTile,
+      );
+    });
+
+    it("ignores expired gatherings, rosterOnly hosts, and idle bots on a civic activity", () => {
+      const layout = createWorldLayoutFromTownMap(compileFreeformTownSpec(buildGatheringSpec()));
+      const nowMs = 1_760_000_000_000;
+      const plazaRect = { x: 10, y: 1, width: 8, height: 6 };
+      const inPlaza = (tile: TileCoord): boolean =>
+        tile.x >= plazaRect.x &&
+        tile.x < plazaRect.x + plazaRect.width &&
+        tile.y >= plazaRect.y &&
+        tile.y < plazaRect.y + plazaRect.height;
+
+      const placed = placeBots(
+        [
+          makeBot("bot-expired-guest", "idle"),
+          makeBot("bot-notebook-host", "idle", [], null, true),
+          makeBot("bot-notebook-guest", "idle"),
+        ],
+        layout,
+        {
+          nowMs,
+          gatherings: [
+            {
+              id: "g-expired",
+              createdAt: nowMs - 120_000,
+              expiresAt: nowMs,
+              hostBotId: "bot-expired-guest",
+              regionLabel: "Sun Plaza",
+              invitedBotIds: [],
+            },
+            {
+              id: "g-roster-only-host",
+              createdAt: nowMs - 10_000,
+              expiresAt: nowMs + 60_000,
+              hostBotId: "bot-notebook-host",
+              regionLabel: "Sun Plaza",
+              invitedBotIds: ["bot-notebook-guest"],
+            },
+          ],
+        },
+      );
+
+      for (const entry of placed) {
+        expect(inPlaza(entry.tile)).toBe(false);
+      }
+    });
+  });
 });

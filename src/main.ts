@@ -1,20 +1,28 @@
 import { Application } from "pixi.js";
 import type { BuildLogEntry } from "./server/buildLogStore.ts";
+import type { OrganicSocialOverview } from "./server/organicSocial.ts";
 import type { BotPersona } from "./server/personaStore.ts";
 import type { WorldBot, WorldSnapshot } from "./server/server.ts";
+import type { BotWorldSettings } from "./server/settingsStore.ts";
 import type { AvatarAppearance } from "./shared/avatar.ts";
 import { createAvatarEditorPanel } from "./world/avatarEditor.ts";
 import { createAvatarSpriteCache } from "./world/avatarSpriteCache.ts";
 import { wheelZoomFactor } from "./world/camera.ts";
 import { createMapEditorPanel } from "./world/mapEditor.ts";
 import { DynamicWorldRenderer, parseWorldSnapshot } from "./world/render.ts";
+import { createSettingsDrawer } from "./world/settingsDrawer.ts";
+import { createSocialPanel } from "./world/socialPanel.ts";
 import { WORLD_BACKGROUND } from "./world/theme.ts";
 import {
+  DEFAULT_BOT_WORLD_SETTINGS,
   applyDefaultTownFallback,
   createTownLoader,
   createTownRevisionSync,
   fetchBuildLog,
+  fetchOrganicSocial,
   fetchPersonas,
+  fetchSettings,
+  patchSettings,
   resetTown,
   saveTownSpec,
 } from "./world/townClient.ts";
@@ -44,6 +52,7 @@ function makeStaleSnapshot(previous: WorldSnapshot, error: unknown): WorldSnapsh
     usage: previous.usage ?? null,
     ...(previous.mode !== undefined ? { mode: previous.mode } : {}),
     ...(previous.townRevision !== undefined ? { townRevision: previous.townRevision } : {}),
+    ...(previous.providers !== undefined ? { providers: previous.providers } : {}),
   };
 }
 
@@ -70,9 +79,13 @@ document.body.appendChild(app.canvas);
 
 let disposed = false;
 let pollGeneration = 0;
+let socialRefreshGeneration = 0;
 let savedTownSpec: TownSpec | FreeformTownSpec | null = null;
 let latestPersonas: ReadonlyMap<string, BotPersona> = new Map();
 let latestBuildLog: readonly BuildLogEntry[] = [];
+let latestOrganicSocial: OrganicSocialOverview | null = null;
+let currentSettings: BotWorldSettings = DEFAULT_BOT_WORLD_SETTINGS;
+let hasLocalSettingsMutation = false;
 
 let snapshot: WorldSnapshot = {
   generatedAt: Date.now(),
@@ -119,6 +132,7 @@ const renderer = new DynamicWorldRenderer(
     if (selectedBot === null) {
       editorPanel.close();
     } else {
+      settingsDrawer.close();
       editorPanel.open(selectedBot);
     }
   },
@@ -141,6 +155,14 @@ const reportBuildLogError = (error: unknown): void => {
   console.error("Failed to load /api/build-log:", error);
 };
 
+const reportOrganicSocialError = (error: unknown): void => {
+  console.error("Failed to load /api/organic/social:", error);
+};
+
+const reportSettingsError = (error: unknown): void => {
+  console.error("Failed to load /api/settings:", error);
+};
+
 const handleTownLoadFailure = (error: unknown): void => {
   reportTownError(error);
   if (!disposed) {
@@ -150,6 +172,67 @@ const handleTownLoadFailure = (error: unknown): void => {
 };
 
 const worldLogPanel = createWorldLogPanel(document.body, { visible: false });
+const socialPanel = createSocialPanel(document.body, {
+  visible: false,
+  worldLogVisible: false,
+  onFocusRegion: (regionLabel) => {
+    renderer.focusRegionByLabel(regionLabel);
+  },
+});
+
+const syncHudPanelVisibility = (): void => {
+  const isOrganic = snapshot.mode === "organic";
+  const showWorldLog = isOrganic && currentSettings.hud.showWorldLog;
+  const showTownSocial = isOrganic && currentSettings.hud.showTownSocial;
+  worldLogPanel.setVisible(showWorldLog);
+  socialPanel.setWorldLogVisible(showWorldLog);
+  socialPanel.setVisible(showTownSocial);
+};
+
+async function refreshOrganicSocialOnce(): Promise<void> {
+  if (disposed || snapshot.mode !== "organic") {
+    return;
+  }
+  const generation = ++socialRefreshGeneration;
+  const organicSocialResult = await fetchOrganicSocial({ onError: reportOrganicSocialError });
+  if (disposed || generation !== socialRefreshGeneration || snapshot.mode !== "organic") {
+    return;
+  }
+  if (organicSocialResult.ok) {
+    latestOrganicSocial = organicSocialResult.overview;
+    renderer.setOrganicSocial(latestOrganicSocial);
+    socialPanel.update({ overview: latestOrganicSocial, bots: snapshot.bots });
+  }
+}
+
+const settingsDrawer = createSettingsDrawer(document.body, {
+  initialSettings: currentSettings,
+  patchSettings: (patch) => patchSettings(patch),
+  onOpenChange: (open) => {
+    if (open) {
+      if (mapEditorPanel.isActive()) {
+        settingsDrawer.close();
+        return;
+      }
+      editorPanel.close();
+    }
+  },
+  onSettingsChanged: (nextSettings, change) => {
+    if (disposed) {
+      return;
+    }
+    hasLocalSettingsMutation = true;
+    currentSettings = nextSettings;
+    if (change.hudChanged) {
+      syncHudPanelVisibility();
+    }
+    if (change.providersChanged) {
+      pollOnce();
+    } else if (change.socialChanged) {
+      refreshOrganicSocialOnce();
+    }
+  },
+});
 const townRevisionSync = createTownRevisionSync();
 
 let triggerLiveTownReload: (targetRevision?: number) => void = () => undefined;
@@ -162,7 +245,9 @@ const mapEditorPanel = createMapEditorPanel(document.body, {
   onActiveChange: (active) => {
     if (active) {
       editorPanel.close();
+      settingsDrawer.close();
     }
+    settingsDrawer.setDisabled(active);
     renderer.setEditMode(active);
     if (!active && townRevisionSync.shouldReloadOnEditExit()) {
       triggerLiveTownReload();
@@ -251,6 +336,7 @@ let clockTimer: number | null = window.setInterval(() => {
   if (!disposed) {
     renderer.refreshClock();
     worldLogPanel.refreshTimestamps();
+    socialPanel.refreshTimestamps();
   }
 }, CLOCK_REFRESH_MS);
 
@@ -282,6 +368,7 @@ async function pollOnce(): Promise<void> {
   snapshot = nextSnapshot;
   renderer.render(snapshot);
   mapEditorPanel.syncRoster(snapshot.bots);
+  settingsDrawer.updateProviders(snapshot.providers);
 
   const openBotId = editorPanel.getBotId();
   if (openBotId !== null) {
@@ -302,20 +389,25 @@ async function pollOnce(): Promise<void> {
 
   const { rosterOnlyIds } = buildBotNameLookup(snapshot.bots);
   const isOrganic = snapshot.mode === "organic";
-  worldLogPanel.setVisible(isOrganic);
+  syncHudPanelVisibility();
 
   if (!isOrganic) {
     latestPersonas = new Map();
     latestBuildLog = [];
+    latestOrganicSocial = null;
+    renderer.setOrganicSocial(null);
     editorPanel.syncPersonas(latestPersonas, rosterOnlyIds);
     worldLogPanel.update({ entries: latestBuildLog, bots: snapshot.bots });
+    socialPanel.update({ overview: null, bots: snapshot.bots });
     return;
   }
 
   if (worldResult.ok) {
-    const [personasResult, buildLogResult] = await Promise.all([
+    const socialGen = ++socialRefreshGeneration;
+    const [personasResult, buildLogResult, organicSocialResult] = await Promise.all([
       fetchPersonas({ onError: reportPersonasError }),
       fetchBuildLog({ onError: reportBuildLogError }),
+      fetchOrganicSocial({ onError: reportOrganicSocialError }),
     ]);
     if (disposed || generation !== pollGeneration) {
       return;
@@ -326,10 +418,15 @@ async function pollOnce(): Promise<void> {
     if (buildLogResult.ok) {
       latestBuildLog = buildLogResult.entries;
     }
+    if (organicSocialResult.ok && socialGen === socialRefreshGeneration) {
+      latestOrganicSocial = organicSocialResult.overview;
+      renderer.setOrganicSocial(latestOrganicSocial);
+    }
   }
 
   editorPanel.syncPersonas(latestPersonas, rosterOnlyIds);
   worldLogPanel.update({ entries: latestBuildLog, bots: snapshot.bots });
+  socialPanel.update({ overview: latestOrganicSocial, bots: snapshot.bots });
 }
 
 function scheduleNextPoll(): void {
@@ -397,6 +494,8 @@ const cleanup = (): void => {
   document.documentElement.style.removeProperty(FOOTER_HEIGHT_CSS_VAR);
   townLoader.dispose();
   worldLogPanel.destroy();
+  socialPanel.destroy();
+  settingsDrawer.destroy();
   mapEditorPanel.destroy();
   editorPanel.destroy();
   renderer.destroy();
@@ -409,5 +508,13 @@ if (import.meta.hot !== undefined) {
   import.meta.hot.dispose(cleanup);
 }
 
+fetchSettings({ onError: reportSettingsError }).then((result) => {
+  if (disposed || !result.ok || hasLocalSettingsMutation) {
+    return;
+  }
+  currentSettings = result.settings;
+  settingsDrawer.setSettings(result.settings);
+  syncHudPanelVisibility();
+});
 reloadTown().catch(handleTownLoadFailure);
 pollOnce().finally(scheduleNextPoll);

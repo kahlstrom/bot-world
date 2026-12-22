@@ -111,31 +111,55 @@ const UNIT_PROJECTION: GridProjection = {
 function getLayers(stage: Container): {
   readonly root: Container;
   readonly floorLayer: Container;
+  readonly gatheringHighlightLayer: Graphics;
   readonly linkLayer: Graphics;
   readonly sceneLayer: Container;
   readonly leaderLayer: Graphics;
   readonly signLayer: Container;
   readonly labelLayer: Container;
+  readonly bubbleLayer: Container;
   readonly hudLayer: Container;
 } {
   const root = stage.children[0];
   if (!(root instanceof Container)) {
     throw new Error("Expected root Container");
   }
-  const [floorLayer, linkLayer, sceneLayer, leaderLayer, signLayer, labelLayer, hudLayer] =
-    root.children;
+  const [
+    floorLayer,
+    gatheringHighlightLayer,
+    linkLayer,
+    sceneLayer,
+    leaderLayer,
+    signLayer,
+    labelLayer,
+    bubbleLayer,
+    hudLayer,
+  ] = root.children;
   if (
     !(floorLayer instanceof Container) ||
+    !(gatheringHighlightLayer instanceof Graphics) ||
     !(linkLayer instanceof Graphics) ||
     !(sceneLayer instanceof Container) ||
     !(leaderLayer instanceof Graphics) ||
     !(signLayer instanceof Container) ||
     !(labelLayer instanceof Container) ||
+    !(bubbleLayer instanceof Container) ||
     !(hudLayer instanceof Container)
   ) {
     throw new Error("Expected environment renderer layer hierarchy");
   }
-  return { root, floorLayer, linkLayer, sceneLayer, leaderLayer, signLayer, labelLayer, hudLayer };
+  return {
+    root,
+    floorLayer,
+    gatheringHighlightLayer,
+    linkLayer,
+    sceneLayer,
+    leaderLayer,
+    signLayer,
+    labelLayer,
+    bubbleLayer,
+    hudLayer,
+  };
 }
 
 function collectSceneTextNodes(node: Container): Text[] {

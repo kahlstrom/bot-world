@@ -21,6 +21,7 @@ import {
   buildFullCatalogWorldLayout,
   withAssignedHomes,
 } from "../../test/support/townFixtures.ts";
+import type { OrganicSocialOverview } from "../server/organicSocial.ts";
 import type { WorldBot, WorldSnapshot } from "../server/server.ts";
 import {
   defaultAppearanceForBotId,
@@ -107,6 +108,7 @@ import {
   compileTownSpec,
   type FreeformTownSpec,
 } from "./townSpec.ts";
+import { computeSpeechBubbleBoxLayout } from "./organicSocialView.ts";
 import {
   DynamicWorldRenderer,
   WorldRenderer,
@@ -628,6 +630,29 @@ describe("parseWorldSnapshot", () => {
           lastActivityAt: 1_700_000_000_000,
           peers: [{ kind: "bot", id: "bot-2", name: "SynthTwo" }],
           rosterOnly: false,
+          provider: "grok",
+          providerLabel: "Grok Bot",
+        },
+      ],
+      providers: [
+        {
+          providerId: "grok",
+          type: "grok",
+          label: "Grok Bot",
+          ok: true,
+          stale: false,
+          botCount: 1,
+          lastUpdatedAt: 1_700_000_000_000,
+        },
+        {
+          providerId: "orca",
+          type: "orca",
+          label: "Orca",
+          ok: false,
+          stale: true,
+          botCount: 0,
+          lastUpdatedAt: null,
+          error: "Provider not registered",
         },
       ],
     });
@@ -636,6 +661,10 @@ describe("parseWorldSnapshot", () => {
     expect(parsed.bots[0]?.state).toBe("working");
     expect(parsed.bots[0]?.appearance).toEqual(appearance);
     expect(parsed.bots[0]?.rosterOnly).toBe(false);
+    expect(parsed.bots[0]?.provider).toBe("grok");
+    expect(parsed.bots[0]?.providerLabel).toBe("Grok Bot");
+    expect(parsed.providers).toHaveLength(2);
+    expect(parsed.providers?.[1]?.error).toBe("Provider not registered");
   });
 
   it("preserves valid bot appearance from /api/world and rejects invalid appearance payloads", () => {
@@ -1281,11 +1310,13 @@ function createManualTicker(): {
 function getWorldLayers(stage: Container): {
   readonly root: Container;
   readonly floorLayer: Container;
+  readonly gatheringHighlightLayer: Graphics;
   readonly linkLayer: Graphics;
   readonly sceneLayer: Container;
   readonly leaderLayer: Graphics;
   readonly signLayer: Container;
   readonly labelLayer: Container;
+  readonly bubbleLayer: Container;
   readonly hudLayer: Container;
 } {
   const root = stage.children[0];
@@ -1293,24 +1324,39 @@ function getWorldLayers(stage: Container): {
     throw new Error("Expected root Container");
   }
   const floorLayer = root.children[0];
-  const linkLayer = root.children[1];
-  const sceneLayer = root.children[2];
-  const leaderLayer = root.children[3];
-  const signLayer = root.children[4];
-  const labelLayer = root.children[5];
-  const hudLayer = root.children[6];
+  const gatheringHighlightLayer = root.children[1];
+  const linkLayer = root.children[2];
+  const sceneLayer = root.children[3];
+  const leaderLayer = root.children[4];
+  const signLayer = root.children[5];
+  const labelLayer = root.children[6];
+  const bubbleLayer = root.children[7];
+  const hudLayer = root.children[8];
   if (
     !(floorLayer instanceof Container) ||
+    !(gatheringHighlightLayer instanceof Graphics) ||
     !(linkLayer instanceof Graphics) ||
     !(sceneLayer instanceof Container) ||
     !(leaderLayer instanceof Graphics) ||
     !(signLayer instanceof Container) ||
     !(labelLayer instanceof Container) ||
+    !(bubbleLayer instanceof Container) ||
     !(hudLayer instanceof Container)
   ) {
     throw new Error("Expected world renderer layer hierarchy");
   }
-  return { root, floorLayer, linkLayer, sceneLayer, leaderLayer, signLayer, labelLayer, hudLayer };
+  return {
+    root,
+    floorLayer,
+    gatheringHighlightLayer,
+    linkLayer,
+    sceneLayer,
+    leaderLayer,
+    signLayer,
+    labelLayer,
+    bubbleLayer,
+    hudLayer,
+  };
 }
 
 function botMarkersInScene(sceneLayer: Container): Container[] {
@@ -8252,6 +8298,647 @@ describe("footer legend and map viewport", () => {
       expect(changes[changes.length - 1]).toBe(initialHeight);
     } finally {
       dynamicRenderer.destroy();
+    }
+  });
+});
+
+describe("organic social speech bubbles, artifact badges, and gathering highlights", () => {
+  const baseTime = 1_760_000_000_000;
+  const bubbleMaxChars = 72;
+  const bubbleHoldOffsetMs = 950;
+  const bubbleGapOffsetMs = 6_200;
+  const bubbleSlotMs = 7_500;
+  const bubbleFadeOutOffsetMs = 5_650;
+
+  function makeOrganicSocialFixture(
+    overrides: Partial<OrganicSocialOverview> = {},
+  ): OrganicSocialOverview {
+    return {
+      mode: "organic",
+      generatedAt: baseTime,
+      dailyBudget: {
+        dateKey: "2026-12-21",
+        dailyCap: 3,
+        usedToday: 1,
+        remainingToday: 2,
+        lastEncounterAt: baseTime,
+        capReached: false,
+      },
+      bulletinPins: [],
+      encounters: [
+        {
+          id: "enc-1",
+          timestamp: baseTime,
+          regionLabel: "Park",
+          participantIds: ["bot-alpha", "bot-beta"],
+          lines: [
+            { botId: "bot-alpha", text: "Let's meet by the fountain soon!" },
+            { botId: "bot-beta", text: "Bringing the lantern right over." },
+          ],
+        },
+      ],
+      artifacts: [
+        {
+          id: "art-1",
+          name: "Brass Compass",
+          holderBotId: "bot-alpha",
+          history: [{ timestamp: baseTime, botId: "bot-alpha", note: "Picked up in the park" }],
+        },
+      ],
+      gatherings: [
+        {
+          id: "gath-1",
+          createdAt: baseTime - 5_000,
+          expiresAt: baseTime + 120_000,
+          hostBotId: "bot-alpha",
+          regionLabel: "Office",
+          title: "Office Tea",
+          invitedBotIds: ["bot-beta"],
+        },
+      ],
+      relationshipTags: [],
+      ...overrides,
+    };
+  }
+
+  it("maps speech bubbles, artifact badges, and gathering highlights in buildWorldViewModel while excluding rosterOnly bots and classic mode", () => {
+    const bots: readonly WorldBot[] = [
+      makeWorldBot({ id: "bot-alpha", name: "Alpha", state: "idle" }),
+      makeWorldBot({ id: "bot-beta", name: "Beta", state: "idle" }),
+      makeWorldBot({ id: "bot-notebook", name: "Notebook", state: "idle", rosterOnly: true }),
+    ];
+    const organicSnapshot: WorldSnapshot = {
+      ...makeSnapshot(bots, baseTime),
+      mode: "organic",
+    };
+
+    const social = makeOrganicSocialFixture({
+      encounters: [
+        {
+          id: "enc-notebook",
+          timestamp: baseTime + 1_000,
+          participantIds: ["bot-notebook", "bot-alpha"],
+          lines: [
+            { botId: "bot-notebook", text: "Private note should never appear" },
+            { botId: "bot-alpha", text: "Should also be excluded because Notebook participated" },
+          ],
+        },
+        {
+          id: "enc-public",
+          timestamp: baseTime,
+          participantIds: ["bot-alpha", "bot-beta"],
+          lines: [
+            {
+              botId: "bot-alpha",
+              text: "A".repeat(bubbleMaxChars + 25),
+            },
+            { botId: "bot-beta", text: "Second line replays next." },
+          ],
+        },
+      ],
+      artifacts: [
+        {
+          id: "art-1",
+          name: "Brass Compass",
+          holderBotId: "bot-alpha",
+          history: [],
+        },
+        {
+          id: "art-notebook",
+          name: "Leaked Relic",
+          holderBotId: "bot-notebook",
+          history: [],
+        },
+      ],
+      gatherings: [
+        {
+          id: "gath-1",
+          createdAt: baseTime - 5_000,
+          expiresAt: baseTime + 120_000,
+          hostBotId: "bot-alpha",
+          regionLabel: "Office",
+          title: "Office Tea",
+          invitedBotIds: ["bot-beta", "bot-notebook"],
+        },
+        {
+          id: "gath-notebook",
+          createdAt: baseTime - 1_000,
+          expiresAt: baseTime + 120_000,
+          hostBotId: "bot-notebook",
+          regionLabel: "Park",
+          title: "Private Gathering",
+          invitedBotIds: ["bot-alpha"],
+        },
+      ],
+    });
+
+    // At hold phase of line 0: Alpha speaks truncated line 0; Notebook excluded from bubbles, badges, and gatherings.
+    const holdTime = baseTime + bubbleHoldOffsetMs;
+    const view = buildWorldViewModel(
+      organicSnapshot,
+      DEFAULT_WORLD_LAYOUT,
+      TEST_PROJECTION,
+      holdTime,
+      undefined,
+      undefined,
+      social,
+    );
+
+    const alphaMarker = view.markers.find((m) => m.id === "bot-alpha");
+    const betaMarker = view.markers.find((m) => m.id === "bot-beta");
+    const notebookMarker = view.markers.find((m) => m.id === "bot-notebook");
+    expect(alphaMarker?.artifactBadge).toEqual({
+      artifactId: "art-1",
+      artifactName: "Brass Compass",
+      count: 1,
+    });
+    expect(betaMarker?.artifactBadge).toBeNull();
+    expect(notebookMarker?.artifactBadge).toBeNull();
+
+    expect(view.speechBubbles).toHaveLength(1);
+    expect(view.speechBubbles[0]?.botId).toBe("bot-alpha");
+    expect(view.speechBubbles[0]?.alpha).toBe(1);
+    expect(view.speechBubbles[0]?.text.length).toBeLessThanOrEqual(bubbleMaxChars);
+    expect(view.speechBubbles[0]?.text.endsWith("…")).toBe(true);
+
+    // During inter-line quiet gap: no bubble shown.
+    const gapView = buildWorldViewModel(
+      organicSnapshot,
+      DEFAULT_WORLD_LAYOUT,
+      TEST_PROJECTION,
+      baseTime + bubbleGapOffsetMs,
+      undefined,
+      undefined,
+      social,
+    );
+    expect(gapView.speechBubbles).toEqual([]);
+
+    // Next slot replays Beta's line; fade-out reduces alpha smoothly below 1.
+    const line2Hold = buildWorldViewModel(
+      organicSnapshot,
+      DEFAULT_WORLD_LAYOUT,
+      TEST_PROJECTION,
+      baseTime + bubbleSlotMs + bubbleHoldOffsetMs,
+      undefined,
+      undefined,
+      social,
+    );
+    expect(line2Hold.speechBubbles).toHaveLength(1);
+    expect(line2Hold.speechBubbles[0]?.botId).toBe("bot-beta");
+    expect(line2Hold.speechBubbles[0]?.text).toBe("Second line replays next.");
+
+    const line2FadeOut = buildWorldViewModel(
+      organicSnapshot,
+      DEFAULT_WORLD_LAYOUT,
+      TEST_PROJECTION,
+      baseTime + bubbleSlotMs + bubbleFadeOutOffsetMs,
+      undefined,
+      undefined,
+      social,
+    );
+    expect(line2FadeOut.speechBubbles).toHaveLength(1);
+    expect(line2FadeOut.speechBubbles[0]?.alpha).toBeGreaterThan(0);
+    expect(line2FadeOut.speechBubbles[0]?.alpha).toBeLessThan(1);
+
+    // Gathering highlights include only Alpha's Office gathering (Notebook's Park gathering excluded).
+    expect(view.gatheringHighlights).toHaveLength(1);
+    expect(view.gatheringHighlights[0]?.gatheringId).toBe("gath-1");
+    expect(view.gatheringHighlights[0]?.tiles.length).toBeGreaterThan(0);
+
+    // Classic mode ignores organic social completely.
+    const classicSnapshot: WorldSnapshot = { ...makeSnapshot(bots, baseTime), mode: "classic" };
+    const classicView = buildWorldViewModel(
+      classicSnapshot,
+      DEFAULT_WORLD_LAYOUT,
+      TEST_PROJECTION,
+      holdTime,
+      undefined,
+      undefined,
+      social,
+    );
+    expect(classicView.speechBubbles).toEqual([]);
+    expect(classicView.gatheringHighlights).toEqual([]);
+    expect(classicView.markers.every((m) => m.artifactBadge === null)).toBe(true);
+  });
+
+  it("renders bubbleLayer above labelLayer with viewport clamping, artifact badges, and gathering highlights", () => {
+    const stage = new Container();
+    const { ticker, advance } = createManualTicker();
+    const renderer = new WorldRenderer(stage, DEFAULT_WORLD_LAYOUT, ticker);
+
+    try {
+      renderer.resize(960, 640);
+      const {
+        root,
+        gatheringHighlightLayer,
+        labelLayer,
+        bubbleLayer,
+        hudLayer,
+        sceneLayer,
+      } = getWorldLayers(stage);
+
+      expect(root.getChildIndex(bubbleLayer)).toBeGreaterThan(root.getChildIndex(labelLayer));
+      expect(root.getChildIndex(bubbleLayer)).toBeLessThan(root.getChildIndex(hudLayer));
+      expect(gatheringHighlightLayer.visible).toBe(false);
+
+      const bots: readonly WorldBot[] = [
+        makeWorldBot({ id: "bot-alpha", name: "Alpha", state: "idle" }),
+        makeWorldBot({ id: "bot-beta", name: "Beta", state: "idle" }),
+        makeWorldBot({ id: "bot-notebook", name: "Notebook", state: "idle", rosterOnly: true }),
+      ];
+      const snapshot: WorldSnapshot = {
+        ...makeSnapshot(bots, baseTime),
+        mode: "organic",
+      };
+
+      const social = makeOrganicSocialFixture();
+      renderer.setOrganicSocial(social);
+      renderer.render(snapshot, baseTime + bubbleHoldOffsetMs);
+
+      // Speech bubble renders inside bubbleLayer within the map viewport above the footer.
+      expect(bubbleLayer.children).toHaveLength(1);
+      const alphaBubble = bubbleLayer.children[0];
+      if (!(alphaBubble instanceof Container)) {
+        throw new Error("Expected speech bubble Container");
+      }
+      expect(alphaBubble.label).toBe("bubble:bot-alpha");
+      const bgNode = alphaBubble.children.find((child) => child.label === "bubble-bg");
+      if (!(bgNode instanceof Graphics)) {
+        throw new Error("Expected bubble-bg Graphics");
+      }
+      const mapHeight = 640 - renderer.getFooterHeight();
+      const bounds = bgNode.getLocalBounds();
+      expect(bounds.minX).toBeGreaterThanOrEqual(0);
+      expect(bounds.maxX).toBeLessThanOrEqual(960);
+      expect(bounds.minY).toBeGreaterThanOrEqual(0);
+      expect(bounds.maxY).toBeLessThanOrEqual(mapHeight);
+
+      // Artifact badge shows only on Alpha, never on Beta or Notebook.
+      const findArtifactBadge = (botId: string): Graphics => {
+        const marker = botMarkersInScene(sceneLayer).find((m) => m.label === `bot:${botId}`);
+        const badge = marker?.children.find((c) => c.label === "artifact-badge");
+        if (!(badge instanceof Graphics)) {
+          throw new Error(`Expected artifact-badge Graphics for ${botId}`);
+        }
+        return badge;
+      };
+      expect(findArtifactBadge("bot-alpha").visible).toBe(true);
+      expect(findArtifactBadge("bot-alpha").context.instructions.length).toBeGreaterThan(0);
+      expect(findArtifactBadge("bot-beta").visible).toBe(false);
+      expect(findArtifactBadge("bot-notebook").visible).toBe(false);
+
+      // Gathering highlight layer draws softly for the active Office gathering.
+      expect(gatheringHighlightLayer.visible).toBe(true);
+      expect(gatheringHighlightLayer.context.instructions.length).toBeGreaterThan(0);
+
+      // Advancing ticker time replays Beta's line next.
+      advance(bubbleSlotMs);
+      expect(bubbleLayer.children).toHaveLength(1);
+      expect(bubbleLayer.children[0]?.label).toBe("bubble:bot-beta");
+
+      // Zooming in and panning far away suppresses off-screen bubbles or keeps visible ones clamped in viewport.
+      renderer.zoomAt(3, { x: 480, y: 320 });
+      renderer.panBy(2000, 2000);
+      if (bubbleLayer.children.length > 0) {
+        const clampedBg = bubbleLayer.children[0]?.children.find((c) => c.label === "bubble-bg");
+        if (clampedBg instanceof Graphics) {
+          const clampedBounds = clampedBg.getLocalBounds();
+          expect(clampedBounds.minX).toBeGreaterThanOrEqual(0);
+          expect(clampedBounds.maxX).toBeLessThanOrEqual(960);
+          expect(clampedBounds.minY).toBeGreaterThanOrEqual(0);
+          expect(clampedBounds.maxY).toBeLessThanOrEqual(mapHeight);
+        }
+      }
+      renderer.resetCamera();
+      expect(bubbleLayer.children).toHaveLength(1);
+
+      // Direct viewport-clamping checks: corner speakers clamp inside bounds; far off-screen returns null.
+      const estHeight = (): number => 28;
+      const topLeftBox = computeSpeechBubbleBoxLayout({
+        text: "Corner bubble text",
+        speakerScreen: { x: 2, y: 4 },
+        anchorTopY: 0,
+        anchorBottomY: 20,
+        viewport: { width: 400, height: 300 },
+        estimateWrappedHeight: estHeight,
+      });
+      expect(topLeftBox).not.toBeNull();
+      if (topLeftBox !== null) {
+        expect(topLeftBox.boxX).toBeGreaterThanOrEqual(0);
+        expect(topLeftBox.boxY).toBeGreaterThanOrEqual(0);
+        expect(topLeftBox.boxX + topLeftBox.boxWidth).toBeLessThanOrEqual(400);
+        expect(topLeftBox.boxY + topLeftBox.boxHeight).toBeLessThanOrEqual(300);
+        expect(topLeftBox.tailDirection).toBe("up");
+      }
+      expect(
+        computeSpeechBubbleBoxLayout({
+          text: "Offscreen speaker",
+          speakerScreen: { x: -120, y: 150 },
+          anchorTopY: 120,
+          anchorBottomY: 160,
+          viewport: { width: 400, height: 300 },
+          estimateWrappedHeight: estHeight,
+        }),
+      ).toBeNull();
+
+      // Edit mode hides both speech bubbles and gathering highlights.
+      renderer.setEditMode(true);
+      expect(bubbleLayer.children).toHaveLength(0);
+      expect(gatheringHighlightLayer.visible).toBe(false);
+
+      renderer.setEditMode(false);
+      expect(bubbleLayer.children).toHaveLength(1);
+      expect(gatheringHighlightLayer.visible).toBe(true);
+
+      // Clearing organic social removes bubbles, artifact badge, and gathering highlight.
+      renderer.setOrganicSocial(null);
+      expect(bubbleLayer.children).toHaveLength(0);
+      expect(gatheringHighlightLayer.visible).toBe(false);
+      expect(findArtifactBadge("bot-alpha").visible).toBe(false);
+    } finally {
+      renderer.destroy();
+      ticker.destroy();
+    }
+  });
+
+  it("preserves organic social overlays across DynamicWorldRenderer town-spec swaps", () => {
+    const stage = new Container();
+    const dynamicRenderer = new DynamicWorldRenderer(stage);
+
+    try {
+      dynamicRenderer.resize(960, 640);
+      const bots: readonly WorldBot[] = [
+        makeWorldBot({ id: "bot-alpha", name: "Alpha", state: "idle" }),
+        makeWorldBot({ id: "bot-beta", name: "Beta", state: "idle" }),
+      ];
+      const snapshot: WorldSnapshot = { ...makeSnapshot(bots, baseTime), mode: "organic" };
+      dynamicRenderer.setOrganicSocial(makeOrganicSocialFixture());
+      dynamicRenderer.render(snapshot, baseTime + bubbleHoldOffsetMs);
+
+      dynamicRenderer.setTownSpec(placeRoom(DEFAULT_TOWN_SPEC(), "library", 1, 17));
+      const { bubbleLayer, gatheringHighlightLayer } = getWorldLayers(stage);
+      expect(bubbleLayer.children).toHaveLength(1);
+      expect(gatheringHighlightLayer.visible).toBe(true);
+    } finally {
+      dynamicRenderer.destroy();
+    }
+  });
+
+  it("focuses the camera on a region by case-insensitive label or id, centers and clamps pan, and ignores unknown labels", () => {
+    const stage = new Container();
+    const renderer = new WorldRenderer(stage, FULL_CATALOG_WORLD_LAYOUT);
+
+    try {
+      renderer.resize(960, 640);
+      renderer.zoomAt(2.5, { x: 480, y: 320 });
+      const before = renderer.getCamera();
+
+      // Unknown or blank labels are no-ops.
+      expect(renderer.focusRegionByLabel("")).toBe(false);
+      expect(renderer.focusRegionByLabel("Nonexistent Plaza")).toBe(false);
+      expect(renderer.getCamera()).toEqual(before);
+
+      // Focusing an interior region by case-insensitive label centers its rect in the map viewport.
+      const regions = townMapRegions(FULL_CATALOG_TOWN_MAP);
+      const cafeRegion = regions.find((r) => r.label.toLowerCase().includes("caf"));
+      const officeRegion = regions.find((r) => r.label.toLowerCase().includes("office"));
+      if (cafeRegion === undefined || officeRegion === undefined) {
+        throw new Error("Expected cafe and office regions in full-catalog town");
+      }
+
+      expect(renderer.focusRegionByLabel(`  ${cafeRegion.label.toUpperCase()}  `)).toBe(true);
+      const cafeCam = renderer.getCamera();
+      expect(cafeCam.zoom).toBeCloseTo(before.zoom, 6);
+      const mapHeight = 640 - renderer.getFooterHeight();
+      const cafeCenterWorld = tileToScreen(
+        {
+          x: cafeRegion.rect.x + cafeRegion.rect.width / 2 - 0.5,
+          y: cafeRegion.rect.y + cafeRegion.rect.height / 2 - 0.5,
+        },
+        renderer.getBaseProjection(),
+      );
+      const cafeScreen = worldToScreen(cafeCenterWorld, cafeCam);
+      expect(cafeScreen.x).toBeGreaterThan(0);
+      expect(cafeScreen.x).toBeLessThan(960);
+      expect(cafeScreen.y).toBeGreaterThan(0);
+      expect(cafeScreen.y).toBeLessThan(mapHeight);
+
+      // Focusing by region id pans to a distinct clamped position while preserving zoom.
+      expect(renderer.focusRegionByLabel(officeRegion.id.toUpperCase())).toBe(true);
+      const officeCam = renderer.getCamera();
+      expect(officeCam.zoom).toBeCloseTo(before.zoom, 6);
+      expect(
+        Math.hypot(officeCam.panX - cafeCam.panX, officeCam.panY - cafeCam.panY),
+      ).toBeGreaterThan(20);
+    } finally {
+      renderer.destroy();
+    }
+
+    // DynamicWorldRenderer forwards focusRegionByLabel and returns false after destroy.
+    const dynamicStage = new Container();
+    const dynamicRenderer = new DynamicWorldRenderer(dynamicStage);
+    try {
+      dynamicRenderer.resize(960, 640);
+      dynamicRenderer.setTownSpec(placeRoom(DEFAULT_TOWN_SPEC(), "library", 1, 17));
+      expect(dynamicRenderer.focusRegionByLabel("library")).toBe(true);
+      expect(dynamicRenderer.focusRegionByLabel("missing")).toBe(false);
+    } finally {
+      dynamicRenderer.destroy();
+    }
+    expect(dynamicRenderer.focusRegionByLabel("library")).toBe(false);
+  });
+
+  it("renders provider pill tags only when multiple providers are active and shows degraded provider status cleanly in the footer", () => {
+    const stage = new Container();
+    const renderer = new WorldRenderer(stage, DEFAULT_WORLD_LAYOUT);
+    renderer.resize(1280, 720);
+
+    try {
+      const { labelLayer, sceneLayer, hudLayer } = getWorldLayers(stage);
+      const hudLegendRowsLayer = hudLayer.children[3];
+      const hudBannerLayer = hudLayer.children[4];
+      const hudProviderTooltipLayer = hudLayer.children[5];
+      if (
+        !(hudLegendRowsLayer instanceof Container) ||
+        !(hudBannerLayer instanceof Container) ||
+        !(hudProviderTooltipLayer instanceof Container)
+      ) {
+        throw new Error("Expected HUD legend, banner, and provider tooltip layers");
+      }
+
+      const baseTime = 1_700_000_000_000;
+
+      // 1. Single-provider Grok-only snapshot: zero provider pills, clean Feed stale entry.
+      const grokOnlySnap: WorldSnapshot = {
+        generatedAt: baseTime,
+        feedStale: false,
+        error: null,
+        bots: [
+          makeWorldBot({
+            id: "grok-qa",
+            name: "QA",
+            state: "working",
+            provider: "grok",
+            providerLabel: "Grok Bot",
+          }),
+          makeWorldBot({
+            id: "grok-ada",
+            name: "Ada",
+            state: "idle",
+            provider: "grok",
+            providerLabel: "Grok Bot",
+          }),
+        ],
+        packages: [],
+        providers: [
+          {
+            providerId: "grok",
+            type: "grok",
+            label: "Grok Bot",
+            ok: true,
+            stale: false,
+            botCount: 2,
+            lastUpdatedAt: baseTime,
+          },
+        ],
+      };
+
+      renderer.render(grokOnlySnap, baseTime);
+      expect(labelLayer.children).toHaveLength(4);
+      expect(
+        labelLayer.children.filter(
+          (child) => typeof child.label === "string" && child.label.startsWith("provider-tag"),
+        ),
+      ).toHaveLength(0);
+      expect(hudBannerLayer.children).toHaveLength(0);
+      const staleRowSingle = inspectLegendRow(hudLegendRowsLayer.children[LEGEND_ORDER.indexOf("feed-stale")]);
+      expect(staleRowSingle.labelText.text).toBe("Feed stale");
+
+      // 2. Multi-provider snapshot with 1 of 3 providers degraded (feedStale stays false).
+      const multiSnap: WorldSnapshot = {
+        generatedAt: baseTime + 5_000,
+        feedStale: false,
+        error: null,
+        bots: [
+          makeWorldBot({
+            id: "grok-qa",
+            name: "QA",
+            state: "working",
+            provider: "grok",
+            providerLabel: "Grok Bot",
+          }),
+          makeWorldBot({
+            id: "orca:qa-1",
+            name: "QA",
+            state: "idle",
+            provider: "orca",
+            providerLabel: "Orca",
+          }),
+          makeWorldBot({
+            id: "openbot:agent-1",
+            name: "Ru'latrixia",
+            state: "waiting",
+            provider: "openbot",
+            providerLabel: "OpenBot",
+          }),
+          makeWorldBot({
+            id: "hermes:default",
+            name: "Hermes",
+            state: "idle",
+            provider: "hermes",
+            providerLabel: "Hermes",
+          }),
+        ],
+        packages: [],
+        providers: [
+          {
+            providerId: "grok",
+            type: "grok",
+            label: "Grok Bot",
+            ok: true,
+            stale: false,
+            botCount: 1,
+            lastUpdatedAt: baseTime + 5_000,
+          },
+          {
+            providerId: "orca",
+            type: "orca",
+            label: "Orca",
+            ok: true,
+            stale: false,
+            botCount: 1,
+            lastUpdatedAt: baseTime + 5_000,
+          },
+          {
+            providerId: "hermes",
+            type: "hermes",
+            label: "Hermes",
+            ok: false,
+            stale: true,
+            botCount: 0,
+            lastUpdatedAt: null,
+            error: "Hermes data directory not found",
+          },
+        ],
+      };
+
+      renderer.render(multiSnap, baseTime + 5_000);
+      const tagTexts = labelLayer.children
+        .filter(
+          (child): child is Text =>
+            child instanceof Text &&
+            typeof child.label === "string" &&
+            child.label.startsWith("provider-tag:"),
+        )
+        .map((node) => ({ label: node.label, text: node.text }))
+        .sort((a, b) => a.label.localeCompare(b.label));
+      expect(tagTexts).toEqual([
+        { label: "provider-tag:grok-qa", text: "Grok" },
+        { label: "provider-tag:openbot:agent-1", text: "OpenBot" },
+        { label: "provider-tag:orca:qa-1", text: "Orca" },
+      ]);
+      // Unique bot named "Hermes" on Hermes omits redundant "Hermes" pill.
+      expect(
+        labelLayer.children.find((child) => child.label === "provider-tag:hermes:default"),
+      ).toBeUndefined();
+
+      // Healthy bots stay full opacity and no red FEED STALE banner appears.
+      expect(hudBannerLayer.children).toHaveLength(0);
+      for (const marker of botMarkersInScene(sceneLayer)) {
+        expect(marker.alpha).toBe(1);
+      }
+
+      // Footer legend shows degraded provider count and hover tooltip with degraded details.
+      const staleRowContainer = hudLegendRowsLayer.children[LEGEND_ORDER.indexOf("feed-stale")];
+      const staleRowDegraded = inspectLegendRow(staleRowContainer);
+      expect(staleRowDegraded.labelText.text).toBe("Feed stale (1/3 degraded)");
+      expect(hudProviderTooltipLayer.visible).toBe(false);
+
+      if (staleRowContainer instanceof Container) {
+        const boundary = new EventBoundary(stage);
+        staleRowContainer.emit("pointerover", new FederatedPointerEvent(boundary));
+        expect(hudProviderTooltipLayer.visible).toBe(true);
+        expect(
+          findTextChild(hudProviderTooltipLayer, "Hermes: Hermes data directory not found"),
+        ).toBeInstanceOf(Text);
+        staleRowContainer.emit("pointerout", new FederatedPointerEvent(boundary));
+        expect(hudProviderTooltipLayer.visible).toBe(false);
+      }
+
+      // 3. Returning to single-provider cleans up all provider tag pills and degraded text.
+      renderer.render(grokOnlySnap, baseTime + 10_000);
+      expect(labelLayer.children).toHaveLength(4);
+      expect(
+        labelLayer.children.filter(
+          (child) => typeof child.label === "string" && child.label.startsWith("provider-tag"),
+        ),
+      ).toHaveLength(0);
+      const staleRowRestored = inspectLegendRow(
+        hudLegendRowsLayer.children[LEGEND_ORDER.indexOf("feed-stale")],
+      );
+      expect(staleRowRestored.labelText.text).toBe("Feed stale");
+    } finally {
+      renderer.destroy();
     }
   });
 });

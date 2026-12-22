@@ -2278,7 +2278,7 @@ function buildMapEditorStyles(): string {
   return `
 .bw-map-toolbar {
   position: fixed;
-  right: 16px;
+  right: 56px;
   bottom: 10px;
   z-index: 20;
   display: flex;
@@ -2287,6 +2287,10 @@ function buildMapEditorStyles(): string {
   font-family: system-ui, -apple-system, sans-serif;
 }
 .bw-map-toggle {
+  height: 30px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
   padding: 6px 12px;
   border-radius: 8px;
   border: 1px solid ${border};

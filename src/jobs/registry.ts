@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { describeNonSensitiveValue } from "../feed/parse.ts";
 import { isErrnoWithCode } from "../feed/persistence.ts";
+import { isValidProviderId, MAX_PROVIDER_ID_LENGTH } from "../feed/provider.ts";
 import { writeFileAtomic } from "../server/atomicWrite.ts";
 import { isRecord } from "../shared/isRecord.ts";
 
@@ -17,6 +18,7 @@ const ALLOWED_JOB_RECORD_KEYS: ReadonlySet<string> = new Set([
   "schema",
   "botId",
   "botName",
+  "provider",
   "pid",
   "startedAt",
   "label",
@@ -24,6 +26,7 @@ const ALLOWED_JOB_RECORD_KEYS: ReadonlySet<string> = new Set([
 
 interface JobRecordBase {
   readonly schema: typeof JOB_RECORD_SCHEMA;
+  readonly provider?: string;
   readonly pid: number;
   readonly startedAt: number;
   readonly label?: string;
@@ -75,6 +78,24 @@ function parseOptionalBoundedString(
   return value;
 }
 
+function parseOptionalProviderId(raw: Record<string, unknown>): string | undefined {
+  if (!Object.hasOwn(raw, "provider") || raw.provider === undefined) {
+    return undefined;
+  }
+  const value = raw.provider;
+  if (typeof value !== "string") {
+    throw new Error(
+      `Invalid job record: expected string provider, got ${describeNonSensitiveValue(value)}`,
+    );
+  }
+  if (!isValidProviderId(value)) {
+    throw new Error(
+      `Invalid job record: provider must be a lowercase alphanumeric/hyphen slug (1..${MAX_PROVIDER_ID_LENGTH} chars)`,
+    );
+  }
+  return value;
+}
+
 /**
  * Strictly validates an untrusted value against the schema-1 job record
  * contract, rejecting unknown keys and returning a clean record object.
@@ -100,6 +121,7 @@ export function parseJobRecord(raw: unknown): JobRecord {
 
   const botId = parseOptionalBoundedString(raw, "botId", MAX_BOT_FIELD_LENGTH);
   const botName = parseOptionalBoundedString(raw, "botName", MAX_BOT_FIELD_LENGTH);
+  const provider = parseOptionalProviderId(raw);
   const label = parseOptionalBoundedString(raw, "label", MAX_JOB_LABEL_LENGTH);
 
   const pid = raw.pid;
@@ -118,6 +140,7 @@ export function parseJobRecord(raw: unknown): JobRecord {
 
   const base: JobRecordBase = {
     schema: JOB_RECORD_SCHEMA,
+    ...(provider !== undefined ? { provider } : {}),
     pid,
     startedAt,
     ...(label !== undefined ? { label } : {}),

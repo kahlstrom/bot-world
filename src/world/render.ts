@@ -8,7 +8,14 @@ import {
   type FederatedPointerEvent,
   type Ticker,
 } from "pixi.js";
-import type { WorldBot, WorldPackage, WorldSnapshot, WorldUsage } from "../server/server.ts";
+import type { OrganicSocialOverview } from "../server/organicSocial.ts";
+import type {
+  ProviderHealth,
+  WorldBot,
+  WorldPackage,
+  WorldSnapshot,
+  WorldUsage,
+} from "../server/server.ts";
 import { parseAvatarAppearance, type AvatarAppearance } from "../shared/avatar.ts";
 import { isRecord } from "../shared/isRecord.ts";
 import { formatAvatarBodyId, type AvatarBodyId } from "./avatarArtSpec.ts";
@@ -30,6 +37,7 @@ import {
   DRAG_THRESHOLD_PX,
   applyCameraToProjection,
   camerasEqual,
+  clampCameraPan,
   computeGridWorldBounds,
   computeMapViewport,
   panCameraBy,
@@ -63,11 +71,15 @@ import {
   type TileCoord,
 } from "./grid.ts";
 import {
+  PROVIDER_TAG_FONT_SIZE,
+  PROVIDER_TAG_GAP_X,
+  PROVIDER_TAG_HEIGHT,
   buildZoneLabels,
   buildZoneLookup,
   estimateTextWidth,
   layoutMarkerLabels,
   markerRadius,
+  measureProviderTagPillWidth,
   type HomeOwnerLabel,
   type LabelRect,
   type ZoneLabelModel,
@@ -80,6 +92,20 @@ import {
   stepTileTween,
   type TileTween,
 } from "./motion.ts";
+import {
+  BUBBLE_FONT_SIZE,
+  BUBBLE_LINE_HEIGHT,
+  BUBBLE_PAD_X,
+  BUBBLE_PAD_Y,
+  BUBBLE_TAIL_HEIGHT,
+  buildOrganicSocialViewModel,
+  computeSpeechBubbleBoxLayout,
+  computeSpeechBubbles,
+  organicSocialVisualKey,
+  type BotArtifactBadgeModel,
+  type GatheringHighlightModel,
+  type SpeechBubbleModel,
+} from "./organicSocialView.ts";
 import {
   computeParcelViews,
   nextParcelUpdateAt,
@@ -135,6 +161,11 @@ import {
   type FreeformTownSpec,
   type TownSpec,
 } from "./townSpec.ts";
+import {
+  collectDuplicateBotNames,
+  hasMultipleProviders,
+  resolveBotProviderTag,
+} from "./worldLog.ts";
 
 /** Minimal bot details passed to the in-world avatar editor (never includes peers or content). */
 export interface EditableBot {
@@ -162,12 +193,14 @@ interface EditPointerHandlers {
 interface BotMarkerModel {
   readonly id: string;
   readonly name: string;
+  readonly providerTag: string | null;
   readonly state: WorldBot["state"];
   readonly activity: WorldBot["activity"];
   readonly appearance: AvatarAppearance;
   readonly fillColor: number;
   readonly cue: StateCueKind;
   readonly badgeText: string | null;
+  readonly artifactBadge: BotArtifactBadgeModel | null;
   readonly alpha: number;
   readonly peersText: string | null;
   readonly tile: TileCoord;
@@ -191,6 +224,9 @@ interface LegendEntry {
   readonly alpha: number;
   readonly active: boolean;
   readonly count: number | null;
+  readonly degradedCount?: number;
+  readonly totalProviders?: number;
+  readonly degradedTooltip?: string | null;
 }
 
 interface StaleBannerModel {
@@ -211,6 +247,10 @@ interface WorldViewModel {
   readonly links: readonly CollaborationLink[];
   readonly parcelViews: readonly ParcelView[];
   readonly packagesInFlight: number;
+  readonly speechBubbles: readonly SpeechBubbleModel[];
+  readonly gatheringHighlights: readonly GatheringHighlightModel[];
+  readonly activeGatheringParticipantIds: ReadonlySet<string>;
+  readonly nextGatheringExpiryAtMs: number | null;
   readonly legend: readonly LegendEntry[];
   readonly updatedAgoText: string;
   readonly staleBanner: StaleBannerModel | null;
@@ -328,6 +368,22 @@ function parseWorldBot(raw: unknown): WorldBot {
   const parsedRosterOnly = parseBotRosterOnly(raw.rosterOnly);
   const parsedPeers = raw.peers.map(parsePeer);
 
+  let provider: string | undefined;
+  if (raw.provider !== undefined) {
+    if (typeof raw.provider !== "string" || raw.provider.length === 0) {
+      throw new Error("Invalid bot provider in /api/world response");
+    }
+    provider = raw.provider;
+  }
+
+  let providerLabel: string | undefined;
+  if (raw.providerLabel !== undefined) {
+    if (typeof raw.providerLabel !== "string" || raw.providerLabel.length === 0) {
+      throw new Error("Invalid bot providerLabel in /api/world response");
+    }
+    providerLabel = raw.providerLabel;
+  }
+
   return {
     id: raw.id,
     name: raw.name,
@@ -345,6 +401,8 @@ function parseWorldBot(raw: unknown): WorldBot {
     activity: parsedRosterOnly ? null : parsedActivity,
     activitySince: parsedRosterOnly ? null : parsedActivitySince,
     rosterOnly: parsedRosterOnly,
+    ...(provider !== undefined ? { provider } : {}),
+    ...(providerLabel !== undefined ? { providerLabel } : {}),
   };
 }
 
@@ -438,6 +496,59 @@ function parseTownRevision(raw: unknown): number | undefined {
   throw new Error("Invalid townRevision field in /api/world response");
 }
 
+function isFeedProviderType(value: unknown): value is ProviderHealth["type"] {
+  return (
+    value === "grok" ||
+    value === "orca" ||
+    value === "openbot" ||
+    value === "hermes" ||
+    value === "http-push"
+  );
+}
+
+function parseProviderHealth(raw: unknown): ProviderHealth {
+  if (!isRecord(raw)) {
+    throw new Error("Invalid provider health entry in /api/world response");
+  }
+  if (
+    typeof raw.providerId !== "string" ||
+    raw.providerId.length === 0 ||
+    !isFeedProviderType(raw.type) ||
+    typeof raw.label !== "string" ||
+    raw.label.length === 0 ||
+    typeof raw.ok !== "boolean" ||
+    typeof raw.stale !== "boolean" ||
+    typeof raw.botCount !== "number" ||
+    !Number.isSafeInteger(raw.botCount) ||
+    raw.botCount < 0 ||
+    (raw.lastUpdatedAt !== null &&
+      (typeof raw.lastUpdatedAt !== "number" || !Number.isFinite(raw.lastUpdatedAt))) ||
+    (raw.error !== undefined && typeof raw.error !== "string")
+  ) {
+    throw new Error("Invalid provider health shape in /api/world response");
+  }
+  return {
+    providerId: raw.providerId,
+    type: raw.type,
+    label: raw.label,
+    ok: raw.ok,
+    stale: raw.stale,
+    botCount: raw.botCount,
+    lastUpdatedAt: raw.lastUpdatedAt,
+    ...(raw.error !== undefined ? { error: raw.error } : {}),
+  };
+}
+
+function parseProviders(raw: unknown): readonly ProviderHealth[] | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(raw)) {
+    throw new Error("Invalid providers field in /api/world response");
+  }
+  return raw.map(parseProviderHealth);
+}
+
 /** Validates raw JSON from `/api/world` into a typed `WorldSnapshot`. */
 export function parseWorldSnapshot(raw: unknown): WorldSnapshot {
   if (!isRecord(raw)) {
@@ -467,6 +578,7 @@ export function parseWorldSnapshot(raw: unknown): WorldSnapshot {
 
   const mode = parseWorldMode(raw.mode);
   const townRevision = parseTownRevision(raw.townRevision);
+  const providers = parseProviders(raw.providers);
 
   return {
     generatedAt: raw.generatedAt,
@@ -477,6 +589,7 @@ export function parseWorldSnapshot(raw: unknown): WorldSnapshot {
     usage: parseWorldUsage(raw.usage),
     ...(mode !== undefined ? { mode } : {}),
     ...(townRevision !== undefined ? { townRevision } : {}),
+    ...(providers !== undefined ? { providers } : {}),
   };
 }
 
@@ -511,9 +624,44 @@ function formatPeersText(bot: WorldBot, rosterOnlyIds: ReadonlySet<string>): str
   return `with ${labels.slice(0, 2).join(", ")} +${labels.length - 2}`;
 }
 
+function summarizeDegradedProviders(
+  providers: readonly ProviderHealth[] | undefined,
+  feedStale: boolean,
+): {
+  readonly degradedCount: number;
+  readonly totalProviders: number;
+  readonly degradedTooltip: string | null;
+} {
+  if (feedStale || providers === undefined || providers.length <= 1) {
+    return {
+      degradedCount: 0,
+      totalProviders: providers?.length ?? 0,
+      degradedTooltip: null,
+    };
+  }
+  const degraded = providers.filter((provider) => !provider.ok || provider.stale);
+  if (degraded.length === 0) {
+    return {
+      degradedCount: 0,
+      totalProviders: providers.length,
+      degradedTooltip: null,
+    };
+  }
+  const lines = degraded.map((provider) => {
+    const trimmedError = provider.error?.trim() ?? "";
+    return trimmedError.length > 0 ? `${provider.label}: ${trimmedError}` : `${provider.label}: stale`;
+  });
+  return {
+    degradedCount: degraded.length,
+    totalProviders: providers.length,
+    degradedTooltip: lines.join("\n"),
+  };
+}
+
 function buildLegendEntries(
   bots: readonly Pick<WorldBot, "state">[],
   feedStale: boolean,
+  providers?: readonly ProviderHealth[],
 ): readonly LegendEntry[] {
   const stateCounts: Record<WorldBot["state"], number> = {
     working: 0,
@@ -525,9 +673,12 @@ function buildLegendEntries(
   for (const bot of bots) {
     stateCounts[bot.state] += 1;
   }
+  const degradedSummary = summarizeDegradedProviders(providers, feedStale);
   return LEGEND_ORDER.map((key) => {
     const visual = STATE_VISUALS[key];
     const count = key === "feed-stale" ? null : stateCounts[key];
+    const hasPartialDegraded =
+      key === "feed-stale" && !feedStale && degradedSummary.degradedCount > 0;
     return {
       key,
       label: STATE_LABELS[key],
@@ -537,6 +688,13 @@ function buildLegendEntries(
       alpha: visual.alpha,
       active: count === null ? feedStale : count > 0,
       count,
+      ...(hasPartialDegraded
+        ? {
+            degradedCount: degradedSummary.degradedCount,
+            totalProviders: degradedSummary.totalProviders,
+            degradedTooltip: degradedSummary.degradedTooltip,
+          }
+        : {}),
     };
   });
 }
@@ -607,8 +765,19 @@ export function buildWorldViewModel(
   nowMs: number = Date.now(),
   precomputedZoneLabels?: readonly ZoneLabelModel[],
   placementOptions?: PlaceBotsOptions,
+  organicSocial?: OrganicSocialOverview | null,
 ): WorldViewModel {
-  const placed = placeBots(snapshot.bots, layout, placementOptions);
+  const effectiveSocial = snapshot.mode === "classic" ? null : (organicSocial ?? null);
+  const effectivePlacementOptions: PlaceBotsOptions | undefined =
+    effectiveSocial !== null && effectiveSocial.gatherings.length > 0
+      ? {
+          ...placementOptions,
+          gatherings: placementOptions?.gatherings ?? effectiveSocial.gatherings,
+          nowMs: placementOptions?.nowMs ?? nowMs,
+        }
+      : placementOptions;
+
+  const placed = placeBots(snapshot.bots, layout, effectivePlacementOptions);
   const zoneLabels =
     precomputedZoneLabels ??
     buildZoneLabels(
@@ -631,6 +800,17 @@ export function buildWorldViewModel(
   homePlots.sort((a, b) => a.botId.localeCompare(b.botId));
 
   const rosterOnlyIds = collectRosterOnlyIds(snapshot.bots);
+  const presentBotIds = new Set(placed.map((entry) => entry.bot.id));
+  const socialView = buildOrganicSocialViewModel({
+    overview: effectiveSocial,
+    layout,
+    presentBotIds,
+    rosterOnlyIds,
+    nowMs,
+  });
+
+  const multiProvider = hasMultipleProviders(snapshot.bots);
+  const duplicateNames = multiProvider ? collectDuplicateBotNames(snapshot.bots) : undefined;
   const markerById = new Map<string, BotMarkerModel>();
   const markers: BotMarkerModel[] = placed.map((entry) => {
     const visual = STATE_VISUALS[entry.bot.state];
@@ -640,12 +820,16 @@ export function buildWorldViewModel(
     const marker: BotMarkerModel = {
       id: entry.bot.id,
       name: entry.bot.name,
+      providerTag: resolveBotProviderTag(entry.bot, multiProvider, duplicateNames),
       state: entry.bot.state,
       activity: entry.bot.rosterOnly ? null : entry.bot.activity,
       appearance: entry.bot.appearance,
       fillColor: STATE_COLORS[entry.bot.state],
       cue: visual.cue,
       badgeText: visual.badgeText,
+      artifactBadge: entry.bot.rosterOnly
+        ? null
+        : (socialView.artifactBadgesByBotId.get(entry.bot.id) ?? null),
       alpha,
       peersText: formatPeersText(entry.bot, rosterOnlyIds),
       tile: entry.tile,
@@ -690,7 +874,7 @@ export function buildWorldViewModel(
     }
   }
 
-  const legend = buildLegendEntries(snapshot.bots, snapshot.feedStale);
+  const legend = buildLegendEntries(snapshot.bots, snapshot.feedStale, snapshot.providers);
 
   const parcelViews =
     snapshot.packages.length > 0 && layout.townMap !== undefined
@@ -710,6 +894,10 @@ export function buildWorldViewModel(
     links,
     parcelViews,
     packagesInFlight: packagesInFlight(parcelViews),
+    speechBubbles: socialView.speechBubbles,
+    gatheringHighlights: socialView.gatheringHighlights,
+    activeGatheringParticipantIds: socialView.activeGatheringParticipantIds,
+    nextGatheringExpiryAtMs: socialView.nextGatheringExpiryAtMs,
     legend,
     updatedAgoText: formatUpdatedAgo(snapshot.generatedAt, nowMs),
     staleBanner: buildStaleBanner(snapshot),
@@ -753,9 +941,13 @@ interface MarkerNodes {
   readonly sprite: Sprite;
   readonly cueOverlay: Graphics;
   readonly badgeText: Text;
+  readonly artifactBadgeNode: Graphics;
   readonly nameLabel: Text;
   readonly peersLabel: Text;
   name: string;
+  providerTag: string | null;
+  providerTagBg: Graphics | null;
+  providerTagLabel: Text | null;
   state: WorldBot["state"];
   activity: WorldBot["activity"];
   placedTile: TileCoord;
@@ -765,6 +957,7 @@ interface MarkerNodes {
   metrics: AvatarVisualMetrics;
   cue: StateCueKind;
   badgeGlyph: string | null;
+  artifactBadge: BotArtifactBadgeModel | null;
   fillColor: number;
   radius: number;
   worldScale: number;
@@ -773,6 +966,14 @@ interface MarkerNodes {
   labelRect: LabelRect;
   leaderFrom: ScreenPoint | null;
   leaderTo: ScreenPoint | null;
+}
+
+interface SpeechBubbleNodes {
+  readonly botId: string;
+  readonly container: Container;
+  readonly bg: Graphics;
+  readonly text: Text;
+  lastDrawKey: string;
 }
 
 function applyMarkerWalkPose(nodes: MarkerNodes): void {
@@ -883,7 +1084,7 @@ const FOOTER_ITEM_ICON_CENTER_X = 10;
 const FOOTER_ITEM_TEXT_OFFSET_X = 24;
 const FOOTER_ITEM_GAP_X = 10;
 const FOOTER_MIN_LEGEND_BLOCK_HEIGHT = 32;
-const FOOTER_ACTION_RESERVE_RIGHT = 116;
+const FOOTER_ACTION_RESERVE_RIGHT = 156;
 const FOOTER_BANNER_PAD_X = 10;
 const FOOTER_BANNER_PAD_Y = 6;
 const FOOTER_BANNER_LINE_HEIGHT = 14;
@@ -919,8 +1120,20 @@ interface FooterLayout {
 }
 
 function formatLegendEntryText(entry: LegendEntry): string {
-  const suffix = entry.count !== null ? ` (${entry.count})` : entry.active ? " — ACTIVE" : "";
-  return `${entry.label}${suffix}`;
+  if (entry.count !== null) {
+    return `${entry.label} (${entry.count})`;
+  }
+  if (entry.active) {
+    return `${entry.label} — ACTIVE`;
+  }
+  if (
+    entry.degradedCount !== undefined &&
+    entry.degradedCount > 0 &&
+    entry.totalProviders !== undefined
+  ) {
+    return `${entry.label} (${entry.degradedCount}/${entry.totalProviders} degraded)`;
+  }
+  return entry.label;
 }
 
 function computeFooterLayout(
@@ -1112,7 +1325,10 @@ function computeFooterLayout(
 
 function legendStateKey(legend: readonly LegendEntry[]): string {
   return legend
-    .map((entry) => `${entry.key}:${entry.count ?? (entry.active ? 1 : 0)}`)
+    .map(
+      (entry) =>
+        `${entry.key}:${entry.count ?? (entry.active ? 1 : 0)}:${entry.degradedCount ?? 0}/${entry.totalProviders ?? 0}:${entry.degradedTooltip ?? ""}`,
+    )
     .join("|");
 }
 
@@ -1242,6 +1458,42 @@ function drawBadge(
   badgeText.style.fontSize = fontSize;
   badgeText.position.set(x, y);
   badgeText.visible = true;
+}
+
+const ARTIFACT_BADGE_FILL = 0xfbbf24;
+const ARTIFACT_BADGE_HIGHLIGHT = 0xfef3c7;
+const GATHERING_HIGHLIGHT_FILL = 0xfbbf24;
+const GATHERING_HIGHLIGHT_FILL_ALPHA = 0.16;
+const GATHERING_HIGHLIGHT_STROKE = 0xfde68a;
+const GATHERING_HIGHLIGHT_STROKE_ALPHA = 0.45;
+const SPEECH_BUBBLE_BORDER_COLOR = 0x94a3b8;
+const SPEECH_BUBBLE_RADIUS = 7;
+const SPEECH_BUBBLE_TAIL_HALF_WIDTH = 5;
+
+function drawArtifactBadge(
+  graphics: Graphics,
+  metrics: AvatarVisualMetrics,
+  radius: number,
+  artifactBadge: BotArtifactBadgeModel | null,
+): void {
+  graphics.clear();
+  if (artifactBadge === null) {
+    graphics.visible = false;
+    return;
+  }
+  const badge = computeAvatarBadgeGeometry(metrics, radius);
+  const x = -badge.x;
+  const y = badge.y;
+  const size = Math.max(3.5, Math.min(7.5, badge.radius * 0.92));
+  const glint = Math.max(1.4, size * 0.38);
+
+  graphics
+    .poly([x, y - size, x + size, y, x, y + size, x - size, y])
+    .fill(ARTIFACT_BADGE_FILL)
+    .stroke({ color: LEGEND_BG_COLOR, width: 1.2 })
+    .poly([x, y - glint, x + glint, y, x, y + glint, x - glint, y])
+    .fill(ARTIFACT_BADGE_HIGHLIGHT);
+  graphics.visible = true;
 }
 
 function drawAvatarStateCue(
@@ -1491,17 +1743,22 @@ export class WorldRenderer {
   private readonly root: Container;
   private readonly floorLayer: Container;
   private readonly floorGraphics: Graphics;
+  private readonly gatheringHighlightLayer: Graphics;
   private readonly linkLayer: Graphics;
   private readonly sceneLayer: Container;
   private readonly leaderLayer: Graphics;
   private readonly signLayer: Container;
   private readonly labelLayer: Container;
+  private readonly bubbleLayer: Container;
   private readonly hudLayer: Container;
   private readonly hudPanel: Graphics;
   private readonly hudTitle: Text;
   private readonly hudUpdatedText: Text;
   private readonly hudLegendRowsLayer: Container;
   private readonly hudBannerLayer: Container;
+  private readonly hudProviderTooltipLayer: Container;
+  private readonly hudProviderTooltipBg: Graphics;
+  private readonly hudProviderTooltipText: Text;
   private readonly editOverlayLayer: Container;
   private readonly editGhostWorldLayer: Container;
   private readonly editGhostGraphics: Graphics;
@@ -1522,10 +1779,17 @@ export class WorldRenderer {
   private sceneEntries: SceneEntry[] = [];
   private readonly markerNodes = new Map<string, MarkerNodes>();
   private orderedMarkers: MarkerNodes[] = [];
+  private readonly bubbleNodes = new Map<string, SpeechBubbleNodes>();
   private readonly parcelNodes = new Map<string, ParcelNodes>();
   private readonly parcelRouteCache: ParcelRouteCache = new Map();
   private placedByBotId: ReadonlyMap<string, TileCoord> = new Map();
   private activeLinks: readonly LinkPair[] = [];
+  private organicSocial: OrganicSocialOverview | null = null;
+  private lastOrganicSocialKey = "null";
+  private activeGatheringHighlights: readonly GatheringHighlightModel[] = [];
+  private activeGatheringParticipantIds: ReadonlySet<string> = new Set();
+  private gatheringNextExpiryAtMs: number | null = null;
+  private lastRosterOnlyIds: ReadonlySet<string> = new Set();
   private currentNowMs = 0;
   private parcelNextUpdateAtMs: number | null = null;
   private ticker: Ticker | null;
@@ -1829,11 +2093,14 @@ export class WorldRenderer {
     this.floorLayer = new Container({ label: "floor-layer" });
     this.floorGraphics = new Graphics({ label: "floors" });
     this.floorLayer.addChild(this.floorGraphics);
+    this.gatheringHighlightLayer = new Graphics({ label: "gathering-highlight-layer" });
+    this.gatheringHighlightLayer.visible = false;
     this.linkLayer = new Graphics({ label: "link-layer" });
     this.sceneLayer = new Container({ label: "scene-layer" });
     this.leaderLayer = new Graphics({ label: "leader-layer" });
     this.signLayer = new Container({ label: "sign-layer" });
     this.labelLayer = new Container({ label: "label-layer" });
+    this.bubbleLayer = new Container({ label: "bubble-layer" });
     this.hudLayer = new Container({ label: "hud-layer" });
 
     this.hudPanel = new Graphics();
@@ -1859,12 +2126,29 @@ export class WorldRenderer {
 
     this.hudLegendRowsLayer = new Container();
     this.hudBannerLayer = new Container();
+    this.hudProviderTooltipLayer = new Container({ label: "provider-tooltip" });
+    this.hudProviderTooltipBg = new Graphics({ label: "provider-tooltip-bg" });
+    this.hudProviderTooltipText = new Text({
+      text: "",
+      style: {
+        fontFamily: "system-ui, -apple-system, sans-serif",
+        fontSize: 11,
+        lineHeight: 15,
+        fill: LABEL_TEXT_COLOR,
+      },
+    });
+    this.hudProviderTooltipLayer.addChild(
+      this.hudProviderTooltipBg,
+      this.hudProviderTooltipText,
+    );
+    this.hudProviderTooltipLayer.visible = false;
     this.hudLayer.addChild(
       this.hudPanel,
       this.hudTitle,
       this.hudUpdatedText,
       this.hudLegendRowsLayer,
       this.hudBannerLayer,
+      this.hudProviderTooltipLayer,
     );
     this.positionFooterHeader(this.lastFooterLayout);
     this.drawFooterPanel(this.lastFooterLayout, false);
@@ -1922,11 +2206,13 @@ export class WorldRenderer {
 
     this.root.addChild(
       this.floorLayer,
+      this.gatheringHighlightLayer,
       this.linkLayer,
       this.sceneLayer,
       this.leaderLayer,
       this.signLayer,
       this.labelLayer,
+      this.bubbleLayer,
       this.hudLayer,
       this.usageTooltipLayer,
       this.editOverlayLayer,
@@ -2056,6 +2342,41 @@ export class WorldRenderer {
     this.setCamera(DEFAULT_CAMERA_STATE);
   }
 
+  /**
+   * Centers the camera on the region matching `label` (case-insensitive match on region
+   * `label` or `id`), clamping pan to the map bounds. No-op and returns `false` if unknown.
+   */
+  focusRegionByLabel(label: string): boolean {
+    const target = label.trim().toLowerCase();
+    if (target.length === 0 || this.townMap === null) {
+      return false;
+    }
+    const regions = townMapRegions(this.townMap);
+    const matched =
+      regions.find((region) => region.label.trim().toLowerCase() === target) ??
+      regions.find((region) => region.id.trim().toLowerCase() === target);
+    if (matched === undefined) {
+      return false;
+    }
+    const { rect } = matched;
+    const centerWorld = tileToScreen(
+      { x: rect.x + rect.width / 2 - 0.5, y: rect.y + rect.height / 2 - 0.5 },
+      this.baseProjection,
+    );
+    const viewport = this.getViewportSize();
+    const nextCamera = clampCameraPan(
+      {
+        zoom: this.camera.zoom,
+        panX: viewport.width / 2 - centerWorld.x * this.camera.zoom,
+        panY: viewport.height / 2 - centerWorld.y * this.camera.zoom,
+      },
+      this.worldBounds,
+      viewport,
+    );
+    this.setCamera(nextCamera);
+    return true;
+  }
+
   resize(width: number, height: number): void {
     const previousViewport = this.getViewportSize();
     const previousFooterHeight = this.footerHeight;
@@ -2074,6 +2395,7 @@ export class WorldRenderer {
   }
 
   private relayoutFooter(): void {
+    this.hudProviderTooltipLayer.visible = false;
     const nextFooterLayout = computeFooterLayout(
       this.windowWidth,
       this.windowHeight,
@@ -2116,6 +2438,7 @@ export class WorldRenderer {
     this.zoneLabels = this.computeZoneLabels();
     this.rebuildStaticEnvironment();
     this.applyWorldLayerTransform();
+    this.redrawGatheringHighlights();
     this.redrawEditGhost();
     this.redrawUsageTooltip();
   }
@@ -2180,6 +2503,23 @@ export class WorldRenderer {
       nodes.container.eventMode = enabled ? "none" : "static";
       nodes.container.cursor = enabled ? "default" : "pointer";
     }
+    this.redrawGatheringHighlights();
+    this.syncSpeechBubbles();
+  }
+
+  /** Updates the organic social overview (encounters, roaming artifacts, and active gatherings). */
+  setOrganicSocial(overview: OrganicSocialOverview | null): void {
+    const nextKey = organicSocialVisualKey(overview);
+    if (nextKey === this.lastOrganicSocialKey) {
+      this.organicSocial = overview;
+      return;
+    }
+    this.organicSocial = overview;
+    this.lastOrganicSocialKey = nextKey;
+    if (this.lastSnapshot !== null) {
+      const nowMs = this.currentNowMs > 0 ? this.currentNowMs : Date.now();
+      this.render(this.lastSnapshot, nowMs);
+    }
   }
 
   /** Highlights (or clears) the selected bot marker without re-invoking `onSelectBot`. */
@@ -2205,7 +2545,11 @@ export class WorldRenderer {
 
   /** Computes and applies the footer height for `snapshot` before projection-dependent work. */
   syncFooterForSnapshot(snapshot: WorldSnapshot): FooterLayout {
-    const nextLegend = buildLegendEntries(snapshot.bots, snapshot.feedStale);
+    const nextLegend = buildLegendEntries(
+      snapshot.bots,
+      snapshot.feedStale,
+      snapshot.providers,
+    );
     const nextStaleBanner = buildStaleBanner(snapshot);
     const nextFooterLayout = computeFooterLayout(
       this.windowWidth,
@@ -2236,6 +2580,7 @@ export class WorldRenderer {
       drawZoneSigns(this.signLayer, this.visibleZoneLabels());
     }
 
+    const effectiveSocial = snapshot.mode === "classic" ? null : this.organicSocial;
     const view = buildWorldViewModel(
       snapshot,
       this.layout,
@@ -2243,10 +2588,15 @@ export class WorldRenderer {
       nowMs,
       this.zoneLabels,
       this.placedByBotId.size > 0 ? { currentTiles: this.placedByBotId } : undefined,
+      effectiveSocial,
     );
     this.lastSnapshot = snapshot;
     this.currentNowMs = nowMs;
     this.feedStale = view.feedStale;
+    this.lastRosterOnlyIds = collectRosterOnlyIds(snapshot.bots);
+    this.activeGatheringHighlights = view.gatheringHighlights;
+    this.activeGatheringParticipantIds = view.activeGatheringParticipantIds;
+    this.gatheringNextExpiryAtMs = view.nextGatheringExpiryAtMs;
     this.placedByBotId = new Map(view.markers.map((marker) => [marker.id, marker.tile]));
     this.activeLinks = view.links.map((link) => ({ fromId: link.fromId, toId: link.toId }));
     if (snapshot.packages.length === 0 || this.parcelRouteCache.size > MAX_PARCEL_ROUTE_CACHE_ENTRIES) {
@@ -2264,6 +2614,7 @@ export class WorldRenderer {
           })
         : null;
     this.linkLayer.alpha = view.feedStale ? FEED_STALE_MARKER_ALPHA : 1;
+    this.redrawGatheringHighlights();
     this.reconcileMarkers(view.markers);
     this.reconcileParcels(view.parcelViews, nowMs);
     this.syncPackagePile(view.packagesInFlight);
@@ -2338,10 +2689,17 @@ export class WorldRenderer {
     this.sceneEntries = [];
     this.markerNodes.clear();
     this.orderedMarkers = [];
+    this.bubbleNodes.clear();
     this.parcelNodes.clear();
     this.parcelRouteCache.clear();
     this.placedByBotId = new Map();
     this.activeLinks = [];
+    this.organicSocial = null;
+    this.lastOrganicSocialKey = "null";
+    this.activeGatheringHighlights = [];
+    this.activeGatheringParticipantIds = new Set();
+    this.gatheringNextExpiryAtMs = null;
+    this.lastRosterOnlyIds = new Set();
     this.currentNowMs = 0;
     this.parcelNextUpdateAtMs = null;
     this.root.removeFromParent();
@@ -2396,10 +2754,174 @@ export class WorldRenderer {
   private applyWorldLayerTransform(): void {
     this.floorLayer.position.set(this.camera.panX, this.camera.panY);
     this.floorLayer.scale.set(this.camera.zoom, this.camera.zoom);
+    this.gatheringHighlightLayer.position.set(this.camera.panX, this.camera.panY);
+    this.gatheringHighlightLayer.scale.set(this.camera.zoom, this.camera.zoom);
     this.sceneLayer.position.set(this.camera.panX, this.camera.panY);
     this.sceneLayer.scale.set(this.camera.zoom, this.camera.zoom);
     this.editGhostWorldLayer.position.set(this.camera.panX, this.camera.panY);
     this.editGhostWorldLayer.scale.set(this.camera.zoom, this.camera.zoom);
+  }
+
+  private redrawGatheringHighlights(): void {
+    this.gatheringHighlightLayer.clear();
+    if (this.editMode || this.activeGatheringHighlights.length === 0) {
+      this.gatheringHighlightLayer.visible = false;
+      return;
+    }
+
+    const drawnKeys = new Set<string>();
+    for (const highlight of this.activeGatheringHighlights) {
+      for (const tile of highlight.tiles) {
+        const key = tileKey(tile);
+        if (drawnKeys.has(key)) {
+          continue;
+        }
+        drawnKeys.add(key);
+        const [north, east, south, west] = tileDiamondPoints(tile, this.baseProjection);
+        this.gatheringHighlightLayer
+          .poly([north.x, north.y, east.x, east.y, south.x, south.y, west.x, west.y])
+          .fill({ color: GATHERING_HIGHLIGHT_FILL, alpha: GATHERING_HIGHLIGHT_FILL_ALPHA })
+          .stroke({
+            color: GATHERING_HIGHLIGHT_STROKE,
+            width: 1.25,
+            alpha: GATHERING_HIGHLIGHT_STROKE_ALPHA,
+          });
+      }
+    }
+
+    this.gatheringHighlightLayer.alpha = this.feedStale ? FEED_STALE_MARKER_ALPHA : 1;
+    this.gatheringHighlightLayer.visible = drawnKeys.size > 0;
+  }
+
+  private clearSpeechBubbles(): void {
+    if (this.bubbleNodes.size === 0) {
+      return;
+    }
+    for (const nodes of this.bubbleNodes.values()) {
+      this.bubbleLayer.removeChild(nodes.container);
+      nodes.container.destroy({ children: true });
+    }
+    this.bubbleNodes.clear();
+  }
+
+  private syncSpeechBubbles(): void {
+    if (
+      this.editMode ||
+      this.organicSocial === null ||
+      this.lastSnapshot === null ||
+      this.lastSnapshot.mode === "classic" ||
+      this.orderedMarkers.length === 0
+    ) {
+      this.clearSpeechBubbles();
+      return;
+    }
+
+    const presentBotIds = new Set(this.markerNodes.keys());
+    const nowMs = this.currentNowMs > 0 ? this.currentNowMs : Date.now();
+    const activeBubbles = computeSpeechBubbles({
+      encounters: this.organicSocial.encounters,
+      presentBotIds,
+      rosterOnlyIds: this.lastRosterOnlyIds,
+      nowMs,
+    });
+    if (activeBubbles.length === 0) {
+      this.clearSpeechBubbles();
+      return;
+    }
+
+    const viewport = this.getViewportSize();
+    const zoom = this.camera.zoom;
+    const keptIds = new Set<string>();
+
+    for (const bubble of activeBubbles) {
+      const speaker = this.markerNodes.get(bubble.botId);
+      if (speaker === undefined) {
+        continue;
+      }
+      const anchorTopY = Math.min(speaker.screen.y + speaker.metrics.topY * zoom, speaker.labelRect.y);
+      const anchorBottomY = Math.max(
+        speaker.screen.y + speaker.metrics.bottomY * zoom,
+        speaker.labelRect.y + speaker.labelRect.height,
+      );
+      const box = computeSpeechBubbleBoxLayout({
+        text: bubble.text,
+        speakerScreen: speaker.screen,
+        anchorTopY,
+        anchorBottomY,
+        viewport,
+        estimateWrappedHeight: estimateWrappedTextHeight,
+      });
+      if (box === null) {
+        continue;
+      }
+
+      keptIds.add(bubble.botId);
+      let nodes = this.bubbleNodes.get(bubble.botId);
+      if (nodes === undefined) {
+        const container = new Container({ label: `bubble:${bubble.botId}` });
+        const bg = new Graphics({ label: "bubble-bg" });
+        const text = new Text({
+          text: "",
+          style: {
+            fontFamily: "system-ui, -apple-system, sans-serif",
+            fontSize: BUBBLE_FONT_SIZE,
+            lineHeight: BUBBLE_LINE_HEIGHT,
+            fontWeight: "500",
+            fill: LABEL_TEXT_COLOR,
+            wordWrap: true,
+            wordWrapWidth: box.textWidth,
+          },
+        });
+        text.label = "bubble-text";
+        container.addChild(bg, text);
+        this.bubbleLayer.addChild(container);
+        nodes = { botId: bubble.botId, container, bg, text, lastDrawKey: "" };
+        this.bubbleNodes.set(bubble.botId, nodes);
+      }
+
+      const drawKey = `${bubble.text}\0${Math.round(box.boxX * 2)}:${Math.round(box.boxY * 2)}:${box.boxWidth}:${box.boxHeight}:${Math.round(box.tailX * 2)}:${box.tailDirection}`;
+      if (drawKey !== nodes.lastDrawKey) {
+        nodes.lastDrawKey = drawKey;
+        nodes.text.style.wordWrapWidth = box.textWidth;
+        if (nodes.text.text !== bubble.text) {
+          nodes.text.text = bubble.text;
+        }
+        nodes.text.position.set(box.boxX + BUBBLE_PAD_X, box.boxY + BUBBLE_PAD_Y);
+
+        const tailBaseY = box.tailDirection === "down" ? box.boxY + box.boxHeight : box.boxY;
+        const tailTipY =
+          box.tailDirection === "down"
+            ? tailBaseY + BUBBLE_TAIL_HEIGHT
+            : tailBaseY - BUBBLE_TAIL_HEIGHT;
+        nodes.bg
+          .clear()
+          .roundRect(box.boxX, box.boxY, box.boxWidth, box.boxHeight, SPEECH_BUBBLE_RADIUS)
+          .fill({ color: LEGEND_BG_COLOR, alpha: 0.94 })
+          .stroke({ color: SPEECH_BUBBLE_BORDER_COLOR, width: 1.2, alpha: 0.85 })
+          .poly([
+            box.tailX - SPEECH_BUBBLE_TAIL_HALF_WIDTH,
+            tailBaseY,
+            box.tailX + SPEECH_BUBBLE_TAIL_HALF_WIDTH,
+            tailBaseY,
+            box.tailX,
+            tailTipY,
+          ])
+          .fill({ color: LEGEND_BG_COLOR, alpha: 0.94 });
+      }
+
+      nodes.container.alpha = this.feedStale
+        ? bubble.alpha * FEED_STALE_MARKER_ALPHA
+        : bubble.alpha;
+    }
+
+    for (const [botId, nodes] of this.bubbleNodes) {
+      if (keptIds.has(botId)) {
+        continue;
+      }
+      this.bubbleLayer.removeChild(nodes.container);
+      nodes.container.destroy({ children: true });
+      this.bubbleNodes.delete(botId);
+    }
   }
 
   private redrawEditGhost(): void {
@@ -2552,6 +3074,7 @@ export class WorldRenderer {
     nodes.cueUnderlay.scale.set(invZoom, invZoom);
     nodes.cueOverlay.scale.set(invZoom, invZoom);
     nodes.badgeText.scale.set(invZoom, invZoom);
+    nodes.artifactBadgeNode.scale.set(invZoom, invZoom);
 
     drawAvatarStateCue(nodes.cueUnderlay, nodes.cueOverlay, nodes.badgeText, {
       cue: nodes.cue,
@@ -2561,6 +3084,7 @@ export class WorldRenderer {
       metrics: screenMetrics,
       selected: this.selectedBotId === nodes.id,
     });
+    drawArtifactBadge(nodes.artifactBadgeNode, screenMetrics, screenRadius, nodes.artifactBadge);
 
     if (nodes.badgeText.visible && zoom !== 1) {
       nodes.badgeText.position.set(
@@ -2880,6 +3404,7 @@ export class WorldRenderer {
   }
 
   private isStrollEligible(
+    botId: string,
     state: WorldBot["state"],
     activity: WorldBot["activity"],
     tile: TileCoord,
@@ -2889,6 +3414,7 @@ export class WorldRenderer {
       this.townMap !== null &&
       activity === null &&
       state === "idle" &&
+      !this.activeGatheringParticipantIds.has(botId) &&
       this.benchSeatKeys.has(tileKey(tile))
     );
   }
@@ -2900,7 +3426,7 @@ export class WorldRenderer {
     tile: TileCoord,
     cycle = 0,
   ): IdleStrollState {
-    if (!this.isStrollEligible(state, activity, tile)) {
+    if (!this.isStrollEligible(botId, state, activity, tile)) {
       return { kind: "inactive" };
     }
     return {
@@ -2987,7 +3513,7 @@ export class WorldRenderer {
         return false;
       case "waiting": {
         if (
-          !this.isStrollEligible(nodes.state, nodes.activity, nodes.placedTile) ||
+          !this.isStrollEligible(nodes.id, nodes.state, nodes.activity, nodes.placedTile) ||
           this.townMap === null
         ) {
           nodes.stroll = { kind: "inactive" };
@@ -3029,7 +3555,7 @@ export class WorldRenderer {
         return true;
       }
       case "pausing": {
-        if (!this.isStrollEligible(nodes.state, nodes.activity, nodes.placedTile)) {
+        if (!this.isStrollEligible(nodes.id, nodes.state, nodes.activity, nodes.placedTile)) {
           nodes.stroll = { kind: "inactive" };
           this.retargetMarkerToTile(nodes, nodes.placedTile);
           return true;
@@ -3082,6 +3608,23 @@ export class WorldRenderer {
 
     const parcelsUpdated = this.advanceParcels();
 
+    if (
+      this.gatheringNextExpiryAtMs !== null &&
+      this.currentNowMs >= this.gatheringNextExpiryAtMs &&
+      this.lastSnapshot !== null
+    ) {
+      this.render(this.lastSnapshot, this.currentNowMs);
+      return;
+    }
+
+    if (
+      this.organicSocial !== null &&
+      this.organicSocial.encounters.length > 0 &&
+      !moved
+    ) {
+      this.syncSpeechBubbles();
+    }
+
     if (!moved && !parcelsUpdated) {
       return;
     }
@@ -3114,6 +3657,14 @@ export class WorldRenderer {
       nodes.nameLabel.destroy();
       this.labelLayer.removeChild(nodes.peersLabel);
       nodes.peersLabel.destroy();
+      if (nodes.providerTagBg !== null) {
+        this.labelLayer.removeChild(nodes.providerTagBg);
+        nodes.providerTagBg.destroy();
+      }
+      if (nodes.providerTagLabel !== null) {
+        this.labelLayer.removeChild(nodes.providerTagLabel);
+        nodes.providerTagLabel.destroy();
+      }
       this.markerNodes.delete(id);
       sceneMembershipChanged = true;
     }
@@ -3130,6 +3681,8 @@ export class WorldRenderer {
         avatar.root.addChild(sprite);
         const cueOverlay = new Graphics({ label: "cue-overlay" });
         const badgeText = createBadgeText();
+        const artifactBadgeNode = new Graphics({ label: "artifact-badge" });
+        artifactBadgeNode.visible = false;
         const metrics = applyAvatarVisual(
           avatar,
           sprite,
@@ -3138,7 +3691,7 @@ export class WorldRenderer {
           this.spriteCache,
           worldScale,
         );
-        container.addChild(cueUnderlay, avatar.root, cueOverlay, badgeText);
+        container.addChild(cueUnderlay, avatar.root, cueOverlay, badgeText, artifactBadgeNode);
         container.alpha = marker.alpha;
         container.eventMode = this.editMode ? "none" : "static";
         container.cursor = this.editMode ? "default" : "pointer";
@@ -3215,9 +3768,13 @@ export class WorldRenderer {
           sprite,
           cueOverlay,
           badgeText,
+          artifactBadgeNode,
           nameLabel,
           peersLabel,
           name: marker.name,
+          providerTag: null,
+          providerTagBg: null,
+          providerTagLabel: null,
           state: marker.state,
           activity: marker.activity,
           placedTile: marker.tile,
@@ -3227,6 +3784,7 @@ export class WorldRenderer {
           metrics,
           cue: marker.cue,
           badgeGlyph: marker.badgeText,
+          artifactBadge: marker.artifactBadge,
           fillColor: marker.fillColor,
           radius,
           worldScale,
@@ -3237,14 +3795,19 @@ export class WorldRenderer {
           leaderTo: null,
         };
         this.redrawMarkerCue(nodes);
+        this.syncMarkerProviderTagNodes(nodes, marker.providerTag);
         this.markerNodes.set(marker.id, nodes);
         sceneMembershipChanged = true;
       } else {
         const appearanceChanged = !appearancesEqual(existing.appearance, marker.appearance);
+        const artifactBadgeChanged =
+          existing.artifactBadge?.artifactId !== marker.artifactBadge?.artifactId ||
+          existing.artifactBadge?.count !== marker.artifactBadge?.count;
         const cueChanged =
           existing.cue !== marker.cue ||
           existing.badgeGlyph !== marker.badgeText ||
-          existing.fillColor !== marker.fillColor;
+          existing.fillColor !== marker.fillColor ||
+          artifactBadgeChanged;
         const scaleChanged = existing.radius !== radius || existing.worldScale !== worldScale;
 
         if (appearanceChanged || scaleChanged) {
@@ -3264,6 +3827,7 @@ export class WorldRenderer {
         if (appearanceChanged || cueChanged || scaleChanged) {
           existing.cue = marker.cue;
           existing.badgeGlyph = marker.badgeText;
+          existing.artifactBadge = marker.artifactBadge;
           existing.fillColor = marker.fillColor;
           this.redrawMarkerCue(existing);
         }
@@ -3271,6 +3835,9 @@ export class WorldRenderer {
         existing.name = marker.name;
         if (existing.nameLabel.text !== marker.name) {
           existing.nameLabel.text = marker.name;
+        }
+        if (existing.providerTag !== marker.providerTag) {
+          this.syncMarkerProviderTagNodes(existing, marker.providerTag);
         }
         existing.peersText = marker.peersText;
         if (marker.peersText !== null && existing.peersLabel.text !== marker.peersText) {
@@ -3281,7 +3848,12 @@ export class WorldRenderer {
         const activityChanged = existing.activity !== marker.activity;
         const placedTileChanged =
           existing.placedTile.x !== marker.tile.x || existing.placedTile.y !== marker.tile.y;
-        const eligible = this.isStrollEligible(marker.state, marker.activity, marker.tile);
+        const eligible = this.isStrollEligible(
+          marker.id,
+          marker.state,
+          marker.activity,
+          marker.tile,
+        );
 
         existing.state = marker.state;
         existing.activity = marker.activity;
@@ -3342,6 +3914,7 @@ export class WorldRenderer {
     if (this.orderedMarkers.length === 0) {
       this.leaderLayer.clear();
       this.linkLayer.clear();
+      this.clearSpeechBubbles();
       sortSceneEntries(this.sceneLayer, this.sceneEntries);
       return;
     }
@@ -3363,6 +3936,7 @@ export class WorldRenderer {
         : this.orderedMarkers.map((nodes) => ({
             id: nodes.id,
             name: nodes.name,
+            providerTag: nodes.providerTag,
             peersText: nodes.peersText,
             screen: nodes.screen,
             metrics: scaleAvatarMetrics(nodes.metrics, zoom),
@@ -3396,6 +3970,7 @@ export class WorldRenderer {
     if (this.orderedMarkers.length === 0) {
       this.leaderLayer.clear();
       this.linkLayer.clear();
+      this.clearSpeechBubbles();
       return;
     }
 
@@ -3417,6 +3992,55 @@ export class WorldRenderer {
     this.syncLabelsAndLinks();
   }
 
+  private syncMarkerProviderTagNodes(nodes: MarkerNodes, providerTag: string | null): void {
+    if (providerTag === null) {
+      if (nodes.providerTagBg !== null) {
+        this.labelLayer.removeChild(nodes.providerTagBg);
+        nodes.providerTagBg.destroy();
+        nodes.providerTagBg = null;
+      }
+      if (nodes.providerTagLabel !== null) {
+        this.labelLayer.removeChild(nodes.providerTagLabel);
+        nodes.providerTagLabel.destroy();
+        nodes.providerTagLabel = null;
+      }
+      nodes.providerTag = null;
+      return;
+    }
+
+    const pillWidth = measureProviderTagPillWidth(providerTag);
+    if (nodes.providerTagBg === null) {
+      const bg = new Graphics({ label: `provider-tag-bg:${nodes.id}` });
+      this.labelLayer.addChild(bg);
+      nodes.providerTagBg = bg;
+    }
+    nodes.providerTagBg
+      .clear()
+      .roundRect(0, 0, pillWidth, PROVIDER_TAG_HEIGHT, 4)
+      .fill({ color: LEGEND_BG_COLOR, alpha: 0.88 })
+      .stroke({ color: LEGEND_BORDER_COLOR, width: 1, alpha: 0.9 });
+
+    if (nodes.providerTagLabel === null) {
+      const label = new Text({
+        text: providerTag,
+        label: `provider-tag:${nodes.id}`,
+        style: {
+          fontFamily: "system-ui, -apple-system, sans-serif",
+          fontSize: PROVIDER_TAG_FONT_SIZE,
+          fontWeight: "600",
+          fill: ZONE_LABEL_COLOR,
+        },
+      });
+      label.anchor.set(0.5, 0.5);
+      this.labelLayer.addChild(label);
+      nodes.providerTagLabel = label;
+    } else if (nodes.providerTagLabel.text !== providerTag) {
+      nodes.providerTagLabel.text = providerTag;
+    }
+
+    nodes.providerTag = providerTag;
+  }
+
   private syncLabelsAndLinks(): void {
     this.leaderLayer.clear();
     this.linkLayer.clear();
@@ -3430,7 +4054,26 @@ export class WorldRenderer {
       }
 
       const labelCenterX = nodes.labelRect.x + nodes.labelRect.width / 2;
-      nodes.nameLabel.position.set(labelCenterX, nodes.labelRect.y + 1);
+      if (
+        nodes.providerTag !== null &&
+        nodes.providerTagBg !== null &&
+        nodes.providerTagLabel !== null
+      ) {
+        const nameWidth = estimateTextWidth(nodes.name, 12);
+        const pillWidth = measureProviderTagPillWidth(nodes.providerTag);
+        const totalRowWidth = nameWidth + PROVIDER_TAG_GAP_X + pillWidth;
+        const rowLeft = labelCenterX - totalRowWidth / 2;
+        nodes.nameLabel.position.set(rowLeft + nameWidth / 2, nodes.labelRect.y + 1);
+        const pillX = rowLeft + nameWidth + PROVIDER_TAG_GAP_X;
+        const pillY = nodes.labelRect.y + 2;
+        nodes.providerTagBg.position.set(pillX, pillY);
+        nodes.providerTagLabel.position.set(
+          pillX + pillWidth / 2,
+          pillY + PROVIDER_TAG_HEIGHT / 2,
+        );
+      } else {
+        nodes.nameLabel.position.set(labelCenterX, nodes.labelRect.y + 1);
+      }
 
       if (nodes.peersText !== null) {
         nodes.peersLabel.position.set(labelCenterX, nodes.labelRect.y + 17);
@@ -3451,6 +4094,8 @@ export class WorldRenderer {
         .lineTo(to.screen.x, to.screen.y)
         .stroke({ color: COLLAB_LINK_COLOR, width: 2, alpha: 0.7 });
     }
+
+    this.syncSpeechBubbles();
   }
 
   private positionFooterHeader(layout: FooterLayout): void {
@@ -3521,10 +4166,34 @@ export class WorldRenderer {
     }
   }
 
+  private showProviderTooltip(anchorX: number, anchorY: number, tooltipText: string): void {
+    const lines = tooltipText.split("\n");
+    const maxLineWidth = Math.max(
+      ...lines.map((line) => estimateTextWidth(line, 11)),
+      80,
+    );
+    const padX = 10;
+    const padY = 6;
+    const width = maxLineWidth + padX * 2;
+    const height = lines.length * 15 + padY * 2;
+    const x = Math.max(8, Math.min(this.windowWidth - width - 8, anchorX));
+    const y = Math.max(8, anchorY - height - 8);
+
+    this.hudProviderTooltipText.text = tooltipText;
+    this.hudProviderTooltipText.position.set(x + padX, y + padY);
+    this.hudProviderTooltipBg
+      .clear()
+      .roundRect(x, y, width, height, 6)
+      .fill({ color: LEGEND_BG_COLOR, alpha: 0.96 })
+      .stroke({ color: STATE_COLORS.waiting, width: 1, alpha: 0.85 });
+    this.hudProviderTooltipLayer.visible = true;
+  }
+
   private rebuildLegendRows(
     legend: readonly LegendEntry[],
     placements: readonly ScreenPoint[],
   ): void {
+    this.hudProviderTooltipLayer.visible = false;
     clearContainer(this.hudLegendRowsLayer);
 
     legend.forEach((entry, index) => {
@@ -3548,20 +4217,48 @@ export class WorldRenderer {
       iconContainer.addChild(iconGraphics, iconBadge);
       row.addChild(iconContainer);
 
+      const hasDegradedProviders =
+        entry.key === "feed-stale" &&
+        !entry.active &&
+        entry.degradedCount !== undefined &&
+        entry.degradedCount > 0;
+      const entryText = formatLegendEntryText(entry);
       const text = new Text({
-        text: formatLegendEntryText(entry),
+        text: entryText,
         style: {
           fontFamily: "system-ui, -apple-system, sans-serif",
           fontSize: FOOTER_LEGEND_FONT_SIZE,
-          fontWeight: entry.key === "feed-stale" && entry.active ? "700" : "500",
+          fontWeight:
+            entry.key === "feed-stale" && entry.active
+              ? "700"
+              : hasDegradedProviders
+                ? "600"
+                : "500",
           fill:
             entry.key === "feed-stale" && entry.active
               ? STATE_COLORS["feed-stale"]
-              : LABEL_TEXT_COLOR,
+              : hasDegradedProviders
+                ? STATE_COLORS.waiting
+                : LABEL_TEXT_COLOR,
         },
       });
       text.position.set(FOOTER_ITEM_TEXT_OFFSET_X, 3);
       row.addChild(text);
+
+      const degradedTooltip = entry.degradedTooltip ?? null;
+      if (hasDegradedProviders && degradedTooltip !== null) {
+        const rowWidth =
+          FOOTER_ITEM_TEXT_OFFSET_X + estimateTextWidth(entryText, FOOTER_LEGEND_FONT_SIZE);
+        row.eventMode = "static";
+        row.cursor = "help";
+        row.hitArea = new Rectangle(0, 0, rowWidth, FOOTER_ROW_HEIGHT);
+        row.on("pointerover", () => {
+          this.showProviderTooltip(row.position.x, row.position.y, degradedTooltip);
+        });
+        row.on("pointerout", () => {
+          this.hudProviderTooltipLayer.visible = false;
+        });
+      }
 
       this.hudLegendRowsLayer.addChild(row);
     });
@@ -3806,6 +4503,7 @@ export class DynamicWorldRenderer {
   private readonly editDragStroke: EditDragStrokeState = { active: false, lastTileKey: null };
   private lastSnapshot: WorldSnapshot | null = null;
   private lastNowMs: number | undefined = undefined;
+  private organicSocial: OrganicSocialOverview | null = null;
   private onFooterHeightChange: ((height: number) => void) | null = null;
   private lastReportedFooterHeight: number | null = null;
   private disposed = false;
@@ -3860,6 +4558,9 @@ export class DynamicWorldRenderer {
     }
     if (this.editGhost !== null) {
       next.setEditGhost(this.editGhost);
+    }
+    if (this.organicSocial !== null) {
+      next.setOrganicSocial(this.organicSocial);
     }
     return next;
   }
@@ -3961,6 +4662,14 @@ export class DynamicWorldRenderer {
     this.renderer.zoomAt(factor, screenPoint);
   }
 
+  /** Centers the camera on a region by label or id (no-op if unknown or disposed). */
+  focusRegionByLabel(label: string): boolean {
+    if (this.disposed) {
+      return false;
+    }
+    return this.renderer.focusRegionByLabel(label);
+  }
+
   setSelectedBotId(botId: string | null): void {
     this.selectedBotId = botId;
     this.renderer.setSelectedBotId(botId);
@@ -4005,6 +4714,15 @@ export class DynamicWorldRenderer {
     this.editDragStroke.active = false;
     this.editDragStroke.lastTileKey = null;
     this.renderer.endEditDrag();
+  }
+
+  /** Updates organic social overlays and gathering pull across town-spec rebuilds. */
+  setOrganicSocial(overview: OrganicSocialOverview | null): void {
+    if (this.disposed) {
+      return;
+    }
+    this.organicSocial = overview;
+    this.renderer.setOrganicSocial(overview);
   }
 
   refreshClock(nowMs?: number): void {

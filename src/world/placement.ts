@@ -101,6 +101,16 @@ export interface PlaceableBot {
   readonly rosterOnly?: boolean;
 }
 
+/** Active social gathering target used to steer idle participants toward a region. */
+interface SocialGatheringPull {
+  readonly id: string;
+  readonly regionLabel: string;
+  readonly hostBotId: string;
+  readonly invitedBotIds: readonly string[];
+  readonly createdAt?: number;
+  readonly expiresAt?: number;
+}
+
 /** Optional runtime context for `placeBots` (last-known tiles and deterministic RNG/seed). */
 export interface PlaceBotsOptions {
   /** Last-known standing tile per bot id; used for proximity weighting and stay-put fallback. */
@@ -109,6 +119,10 @@ export interface PlaceBotsOptions {
   readonly rng?: () => number;
   /** Optional integer seed used to derive deterministic per-bot rolls when `rng` is omitted. */
   readonly seed?: number;
+  /** Active organic gatherings steering idle host/invited non-roster-only bots toward region tiles. */
+  readonly gatherings?: readonly SocialGatheringPull[];
+  /** Optional timestamp (Unix ms) used to ignore expired gatherings when `expiresAt` is set. */
+  readonly nowMs?: number;
 }
 
 interface PlacedBot<T extends PlaceableBot = WorldBot> {
@@ -459,19 +473,76 @@ function resolveGridBounds(
   return { cols: Math.max(0, maxX + 1), rows: Math.max(0, maxY + 1) };
 }
 
+/** Returns true when a gathering has not expired as of `nowMs` (or has no expiry bound). */
+export function isGatheringActive(
+  gathering: Pick<SocialGatheringPull, "expiresAt">,
+  nowMs: number | undefined,
+): boolean {
+  if (nowMs === undefined || gathering.expiresAt === undefined) {
+    return true;
+  }
+  return gathering.expiresAt > nowMs;
+}
+
+/** Resolves matching region ids and deduplicated tiles for a gathering `regionLabel` (case-insensitive). */
+export function resolveGatheringRegionMatch(
+  layout: PlacementLayout,
+  regionLabel: string,
+): {
+  readonly regionIds: readonly string[];
+  readonly tiles: readonly TileCoord[];
+} {
+  const normalizedTarget = regionLabel.trim().toLowerCase();
+  if (normalizedTarget.length === 0) {
+    return { regionIds: [], tiles: [] };
+  }
+
+  if (hasTownMap(layout)) {
+    const regionIds: string[] = [];
+    const tiles: TileCoord[] = [];
+    for (const region of townMapRegions(layout.townMap)) {
+      if (region.label.trim().toLowerCase() !== normalizedTarget) {
+        continue;
+      }
+      regionIds.push(region.id);
+      tiles.push(...rectTiles(region.rect));
+    }
+    return { regionIds, tiles: dedupeTiles(tiles) };
+  }
+
+  if (hasZones(layout)) {
+    const regionIds: string[] = [];
+    const tiles: TileCoord[] = [];
+    for (const zone of layout.zones) {
+      if (zone.label.trim().toLowerCase() !== normalizedTarget) {
+        continue;
+      }
+      regionIds.push(zone.id);
+      tiles.push(...zone.tiles);
+    }
+    return { regionIds, tiles: dedupeTiles(tiles) };
+  }
+
+  return { regionIds: [], tiles: [] };
+}
+
 interface ResolvedStationIndex {
   readonly byRole: ReadonlyMap<ItemRoleKind, readonly RoleStation[]>;
   readonly assignedSleepByBotId: ReadonlyMap<string, TileCoord>;
+  readonly assignedBotIdByTileKey: ReadonlyMap<string, string>;
   readonly assignedTileKeys: ReadonlySet<string>;
   readonly stationTileKeys: ReadonlySet<string>;
+  readonly gatheringPreferredTileKeys: ReadonlySet<string>;
 }
 
 function buildStationIndex(layout: PlacementLayout): ResolvedStationIndex {
   const byRole = new Map<ItemRoleKind, RoleStation[]>();
   const seenRoleTile = new Set<string>();
   const assignedSleepByBotId = new Map<string, TileCoord>();
+  const assignedBotIdByTileKey = new Map<string, string>();
   const assignedTileKeys = new Set<string>();
   const stationTileKeys = new Set<string>();
+  const gatheringPreferredTileKeys = new Set<string>();
 
   for (const role of ALL_ROLES) {
     byRole.set(role, []);
@@ -483,6 +554,12 @@ function buildStationIndex(layout: PlacementLayout): ResolvedStationIndex {
     }
     const key = tileKey(station.tile);
     stationTileKeys.add(key);
+    if (
+      station.assignedBotId === undefined &&
+      (station.role === "rest" || station.role === "cafe" || station.role === "collaborate")
+    ) {
+      gatheringPreferredTileKeys.add(key);
+    }
     const dedupeKey = `${station.role}:${key}`;
     if (seenRoleTile.has(dedupeKey)) {
       continue;
@@ -492,13 +569,23 @@ function buildStationIndex(layout: PlacementLayout): ResolvedStationIndex {
 
     if (station.assignedBotId !== undefined) {
       assignedTileKeys.add(key);
+      if (!assignedBotIdByTileKey.has(key)) {
+        assignedBotIdByTileKey.set(key, station.assignedBotId);
+      }
       if (station.role === "sleep" && !assignedSleepByBotId.has(station.assignedBotId)) {
         assignedSleepByBotId.set(station.assignedBotId, station.tile);
       }
     }
   }
 
-  return { byRole, assignedSleepByBotId, assignedTileKeys, stationTileKeys };
+  return {
+    byRole,
+    assignedSleepByBotId,
+    assignedBotIdByTileKey,
+    assignedTileKeys,
+    stationTileKeys,
+    gatheringPreferredTileKeys,
+  };
 }
 
 function neededRoleForBot(bot: PlaceableBot): ItemRoleKind {
@@ -570,18 +657,19 @@ function isStationEligibleForBot(
   return !occupied.has(tileKey(station.tile));
 }
 
-function stationProximityWeight(station: RoleStation, origin: TileCoord | undefined): number {
+function tileProximityWeight(tile: TileCoord, origin: TileCoord | undefined): number {
   if (origin === undefined) {
     return 1;
   }
-  return 1 / (PROXIMITY_SOFTNESS + manhattanDistance(origin, station.tile));
+  return 1 / (PROXIMITY_SOFTNESS + manhattanDistance(origin, tile));
 }
 
-function pickWeightedStation(
-  candidates: readonly [RoleStation, ...RoleStation[]],
+function pickWeightedCandidate<T>(
+  candidates: readonly [T, ...T[]],
+  getTile: (candidate: T) => TileCoord,
   origin: TileCoord | undefined,
   draw: () => number,
-): RoleStation {
+): T {
   if (candidates.length === 1) {
     return candidates[0];
   }
@@ -589,7 +677,7 @@ function pickWeightedStation(
   let totalWeight = 0;
   const weights: number[] = [];
   for (const candidate of candidates) {
-    const weight = stationProximityWeight(candidate, origin);
+    const weight = tileProximityWeight(getTile(candidate), origin);
     weights.push(weight);
     totalWeight += weight;
   }
@@ -835,6 +923,92 @@ function isOrthogonallyAdjacentToAny(tile: TileCoord, targets: readonly TileCoor
  *    that are neither stations nor assigned — if that tile is occupied, or a deterministic free
  *    walkable initial-spawn tile if none was supplied).
  */
+interface ResolvedGatheringTarget {
+  readonly tiles: readonly TileCoord[];
+  readonly tileKeys: ReadonlySet<string>;
+}
+
+function buildGatheringTargetsByBotId<T extends PlaceableBot>(
+  sortedBots: readonly T[],
+  layout: PlacementLayout,
+  assignedBotIdByTileKey: ReadonlyMap<string, string>,
+  gatherings: readonly SocialGatheringPull[] | undefined,
+  nowMs: number | undefined,
+): ReadonlyMap<string, ResolvedGatheringTarget> {
+  const targets = new Map<string, ResolvedGatheringTarget>();
+  if (gatherings === undefined || gatherings.length === 0) {
+    return targets;
+  }
+
+  const rosterOnlyIds = new Set<string>();
+  for (const bot of sortedBots) {
+    if (bot.rosterOnly === true) {
+      rosterOnlyIds.add(bot.id);
+    }
+  }
+
+  const activeGatherings = gatherings
+    .filter(
+      (gathering) =>
+        isGatheringActive(gathering, nowMs) && !rosterOnlyIds.has(gathering.hostBotId),
+    )
+    .sort(
+      (a, b) =>
+        (b.createdAt ?? 0) - (a.createdAt ?? 0) || a.id.localeCompare(b.id),
+    );
+  if (activeGatherings.length === 0) {
+    return targets;
+  }
+
+  const walkableByGatheringId = new Map<string, readonly TileCoord[]>();
+  for (const gathering of activeGatherings) {
+    const matched = resolveGatheringRegionMatch(layout, gathering.regionLabel);
+    const walkable = matched.tiles.filter((tile) => isWalkable(tile, layout));
+    if (walkable.length > 0) {
+      walkableByGatheringId.set(gathering.id, walkable);
+    }
+  }
+  if (walkableByGatheringId.size === 0) {
+    return targets;
+  }
+
+  for (const bot of sortedBots) {
+    if (
+      bot.rosterOnly === true ||
+      bot.state !== "idle" ||
+      (bot.activity !== undefined && bot.activity !== null)
+    ) {
+      continue;
+    }
+    const chosenGathering =
+      activeGatherings.find(
+        (gathering) =>
+          gathering.hostBotId === bot.id && walkableByGatheringId.has(gathering.id),
+      ) ??
+      activeGatherings.find(
+        (gathering) =>
+          gathering.invitedBotIds.includes(bot.id) && walkableByGatheringId.has(gathering.id),
+      );
+    if (chosenGathering === undefined) {
+      continue;
+    }
+    const regionTiles = walkableByGatheringId.get(chosenGathering.id) ?? [];
+    const eligibleTiles = regionTiles.filter((tile) => {
+      const owner = assignedBotIdByTileKey.get(tileKey(tile));
+      return owner === undefined || owner === bot.id;
+    });
+    if (eligibleTiles.length === 0) {
+      continue;
+    }
+    targets.set(bot.id, {
+      tiles: eligibleTiles,
+      tileKeys: new Set(eligibleTiles.map((tile) => tileKey(tile))),
+    });
+  }
+
+  return targets;
+}
+
 export function placeBots<T extends PlaceableBot>(
   bots: readonly T[],
   layout: PlacementLayout = DEFAULT_WORLD_LAYOUT,
@@ -842,9 +1016,23 @@ export function placeBots<T extends PlaceableBot>(
 ): PlacedBot<T>[] {
   const sortedBots = [...bots].sort((a, b) => a.id.localeCompare(b.id));
   const stationIndex = buildStationIndex(layout);
-  const { byRole, assignedSleepByBotId, assignedTileKeys, stationTileKeys } = stationIndex;
+  const {
+    byRole,
+    assignedSleepByBotId,
+    assignedBotIdByTileKey,
+    assignedTileKeys,
+    stationTileKeys,
+    gatheringPreferredTileKeys,
+  } = stationIndex;
   const seed = options?.seed ?? 0;
   const explicitRng = options?.rng;
+  const gatheringTargetByBotId = buildGatheringTargetsByBotId(
+    sortedBots,
+    layout,
+    assignedBotIdByTileKey,
+    options?.gatherings,
+    options?.nowMs,
+  );
 
   const roleByBotId = new Map<string, ItemRoleKind>();
   const currentTileByBotId = new Map<string, TileCoord>();
@@ -856,17 +1044,24 @@ export function placeBots<T extends PlaceableBot>(
     }
   }
 
-  const selectFromCandidates = (
+  const selectCandidate = <C>(
     botId: string,
-    candidates: readonly [RoleStation, ...RoleStation[]],
+    candidates: readonly [C, ...C[]],
+    getTile: (candidate: C) => TileCoord,
     origin: TileCoord | undefined,
-  ): RoleStation => {
+  ): C => {
     if (origin === undefined && explicitRng === undefined && options?.seed === undefined) {
       return candidates[fnv1a32(botId) % candidates.length] ?? candidates[0];
     }
     const draw = explicitRng ?? createSeededRng(fnv1a32(`${seed}:${botId}`));
-    return pickWeightedStation(candidates, origin, draw);
+    return pickWeightedCandidate(candidates, getTile, origin, draw);
   };
+
+  const selectFromCandidates = (
+    botId: string,
+    candidates: readonly [RoleStation, ...RoleStation[]],
+    origin: TileCoord | undefined,
+  ): RoleStation => selectCandidate(botId, candidates, (station) => station.tile, origin);
 
   const occupied = new Set<string>();
   const chosenTileByBotId = new Map<string, TileCoord>();
@@ -963,6 +1158,13 @@ export function placeBots<T extends PlaceableBot>(
         if (role === undefined || current === undefined) {
           continue;
         }
+        const gatheringTarget = gatheringTargetByBotId.get(bot.id);
+        if (
+          gatheringTarget !== undefined &&
+          gatheringTarget.tiles.some((tile) => !occupied.has(tileKey(tile)))
+        ) {
+          continue;
+        }
         const roleStations = byRole.get(role) ?? [];
         const hasAnyEligible = roleStations.some((station) =>
           isStationEligibleForBot(station, bot.id, occupied),
@@ -979,9 +1181,9 @@ export function placeBots<T extends PlaceableBot>(
   // their current tiles in `occupied` so Pass 1 skips squatted assigned stations.
   commitBotsWithNoEligibleStations();
 
-  // Pass 1: Assigned free stations always win first.
+  // Pass 1: Assigned free stations always win first (except idle bots pulled to an active gathering).
   for (const bot of sortedBots) {
-    if (chosenTileByBotId.has(bot.id)) {
+    if (chosenTileByBotId.has(bot.id) || gatheringTargetByBotId.has(bot.id)) {
       continue;
     }
     const role = roleByBotId.get(bot.id);
@@ -1010,7 +1212,8 @@ export function placeBots<T extends PlaceableBot>(
     commitStation(bot.id, chosen);
   }
 
-  // Pass 2: Unassigned bots already on a valid, free, non-excluded station of their needed role keep it.
+  // Pass 2: Unassigned bots already on a valid, free, non-excluded station of their needed role keep it;
+  // bots pulled to an active gathering stay put if already standing on a free tile in that region.
   for (const bot of sortedBots) {
     if (chosenTileByBotId.has(bot.id)) {
       continue;
@@ -1021,6 +1224,14 @@ export function placeBots<T extends PlaceableBot>(
       continue;
     }
     const currentKey = tileKey(current);
+    const gatheringTarget = gatheringTargetByBotId.get(bot.id);
+    if (gatheringTarget !== undefined) {
+      if (gatheringTarget.tileKeys.has(currentKey) && !occupied.has(currentKey)) {
+        chosenTileByBotId.set(bot.id, current);
+        occupied.add(currentKey);
+      }
+      continue;
+    }
     const roleStations = byRole.get(role) ?? [];
     const matching = roleStations.find(
       (station) =>
@@ -1028,6 +1239,31 @@ export function placeBots<T extends PlaceableBot>(
     );
     if (matching !== undefined) {
       commitStation(bot.id, matching);
+    }
+  }
+
+  // Pass 2b: Steer idle non-roster-only gathering hosts/invitees onto free tiles in their gathering region.
+  if (gatheringTargetByBotId.size > 0) {
+    for (const bot of sortedBots) {
+      if (chosenTileByBotId.has(bot.id)) {
+        continue;
+      }
+      const gatheringTarget = gatheringTargetByBotId.get(bot.id);
+      if (gatheringTarget === undefined) {
+        continue;
+      }
+      const freeTiles = gatheringTarget.tiles.filter((tile) => !occupied.has(tileKey(tile)));
+      const freePreferred = asNonEmpty(
+        freeTiles.filter((tile) => gatheringPreferredTileKeys.has(tileKey(tile))),
+      );
+      const candidates = freePreferred ?? asNonEmpty(freeTiles);
+      if (candidates === null) {
+        continue;
+      }
+      const current = currentTileByBotId.get(bot.id);
+      const chosenTile = selectCandidate(bot.id, candidates, (tile) => tile, current);
+      chosenTileByBotId.set(bot.id, chosenTile);
+      occupied.add(tileKey(chosenTile));
     }
   }
 

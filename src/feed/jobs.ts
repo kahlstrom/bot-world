@@ -3,6 +3,7 @@ import { open, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { formatSingleLineError, parseJobRecord, type JobRecord } from "../jobs/registry.ts";
 import { isErrnoWithCode, listSuffixedFiles } from "./persistence.ts";
+import { GROK_PROVIDER_ID } from "./provider.ts";
 import type { LiveJobsByBot, PrivacyPolicy, RosterBot } from "./types.ts";
 
 const JSON_SUFFIX = ".json";
@@ -149,6 +150,7 @@ function matchRosterBotId(
   record: JobRecord,
   rosterIds: ReadonlySet<string>,
   uniqueBotIdByName: ReadonlyMap<string, string>,
+  providerId: string,
 ): string | null {
   if (record.botId !== undefined && rosterIds.has(record.botId)) {
     return record.botId;
@@ -156,6 +158,10 @@ function matchRosterBotId(
   if (record.botName !== undefined) {
     if (rosterIds.has(record.botName)) {
       return record.botName;
+    }
+    const recordProvider = record.provider ?? GROK_PROVIDER_ID;
+    if (recordProvider !== providerId) {
+      return null;
     }
     return uniqueBotIdByName.get(record.botName) ?? null;
   }
@@ -165,9 +171,12 @@ function matchRosterBotId(
 /**
  * Reads `*.json` job registry files in `jobsDir` (strictly read-only; never
  * deletes or modifies files) and returns the oldest live job `startedAt` per
- * matched roster bot id. Skips missing/unreadable dirs, oversized (>4 KB),
- * unreadable, malformed, wrong-schema, dead-PID, over-cap (>6 h), future-skewed
- * (>1 min), unmatched, ambiguous, and roster-only records without throwing.
+ * matched roster bot id. Direct bot-id matches apply regardless of `provider`;
+ * unique display-name matches are scoped to `options.providerId` (defaulting
+ * to `"grok"`, matching job records without an explicit `provider`).
+ * Skips missing/unreadable dirs, oversized (>4 KB), unreadable, malformed,
+ * wrong-schema, dead-PID, over-cap (>6 h), future-skewed (>1 min), unmatched,
+ * ambiguous, and roster-only records without throwing.
  */
 export async function readLiveJobs(
   jobsDir: string,
@@ -176,6 +185,7 @@ export async function readLiveJobs(
   options: {
     readonly now?: number;
     readonly killPid?: (pid: number, signal: 0) => void;
+    readonly providerId?: string;
   } = {},
 ): Promise<LiveJobsByBot> {
   if (roster.length === 0) {
@@ -189,6 +199,7 @@ export async function readLiveJobs(
 
   const now = options.now ?? Date.now();
   const killPid = options.killPid ?? defaultKillPid;
+  const providerId = options.providerId ?? GROK_PROVIDER_ID;
   const { rosterIds, uniqueBotIdByName } = buildRosterLookup(roster);
   const oldestStartedAtByBot = new Map<string, number>();
 
@@ -207,7 +218,7 @@ export async function readLiveJobs(
       continue;
     }
 
-    const matchedBotId = matchRosterBotId(record, rosterIds, uniqueBotIdByName);
+    const matchedBotId = matchRosterBotId(record, rosterIds, uniqueBotIdByName, providerId);
     if (matchedBotId === null || privacy.rosterOnly.has(matchedBotId)) {
       continue;
     }

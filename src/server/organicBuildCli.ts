@@ -10,13 +10,22 @@ const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost"]);
 const MAX_STDIN_BYTES = 512 * 1024;
 
 const USAGE_MESSAGE = [
-  "Usage: bot-world-build <catalog|summary|apply> [options]",
+  "Usage: bot-world-build <catalog|summary|apply|social> [options]",
   "  catalog [--url <url>]                     List floors, walls, and all 37 items",
   "  summary [--url <url>] [--limit <n>]       Inspect dimensions, regions, ownership, personas, and log",
   "  apply [--url <url>] [--file <path>]       Apply JSON actions from --file or stdin",
+  "  social status [--url <url>] [--limit <n>] Inspect social pins, encounters, artifacts, gatherings, and budget",
+  "  social candidates [--url <url>]           Pick 2-3 eligible idle bots and context packet for an encounter",
+  "  social record [--url <url>] [--file <path>] Record an encounter (and optional trace) from --file or stdin",
 ].join("\n");
 
-type BuildCliCommand = "catalog" | "summary" | "apply";
+type BuildCliCommand =
+  | "catalog"
+  | "summary"
+  | "apply"
+  | "social-status"
+  | "social-candidates"
+  | "social-record";
 
 interface ParsedBuildCliArgs {
   readonly kind: "run";
@@ -79,7 +88,7 @@ function parseBuildCliArgs(argv: readonly string[]): ParseBuildCliResult {
     return { kind: "help" };
   }
 
-  let command: BuildCliCommand | null = null;
+  const positionals: string[] = [];
   let rawUrl = process.env[URL_ENV_VAR]?.trim() || DEFAULT_ORGANIC_SERVER_URL;
   let limit: number | undefined;
   let filePath: string | undefined;
@@ -118,26 +127,58 @@ function parseBuildCliArgs(argv: readonly string[]): ParseBuildCliResult {
     if (arg.startsWith("-")) {
       throw new BuildCliUsageError(`Unknown option "${arg}"`);
     }
-    if (command !== null) {
-      throw new BuildCliUsageError(`Unexpected positional argument "${arg}"`);
-    }
-    if (arg === "catalog" || arg === "summary" || arg === "apply") {
-      command = arg;
-      continue;
-    }
+    positionals.push(arg);
+  }
+
+  const firstPositional = positionals[0];
+  if (firstPositional === undefined) {
     throw new BuildCliUsageError(
-      `Unknown command "${arg}": expected catalog, summary, or apply`,
+      "Missing command: expected catalog, summary, apply, or social",
     );
   }
 
-  if (command === null) {
-    throw new BuildCliUsageError("Missing command: expected catalog, summary, or apply");
+  let command: BuildCliCommand;
+  if (
+    firstPositional === "catalog" ||
+    firstPositional === "summary" ||
+    firstPositional === "apply"
+  ) {
+    if (positionals.length > 1) {
+      throw new BuildCliUsageError(`Unexpected positional argument "${positionals[1] ?? ""}"`);
+    }
+    command = firstPositional;
+  } else if (firstPositional === "social") {
+    const subcommand = positionals[1];
+    if (subcommand === undefined) {
+      throw new BuildCliUsageError(
+        "Missing social subcommand: expected status, candidates, or record",
+      );
+    }
+    if (positionals.length > 2) {
+      throw new BuildCliUsageError(`Unexpected positional argument "${positionals[2] ?? ""}"`);
+    }
+    if (subcommand === "status") {
+      command = "social-status";
+    } else if (subcommand === "candidates") {
+      command = "social-candidates";
+    } else if (subcommand === "record") {
+      command = "social-record";
+    } else {
+      throw new BuildCliUsageError(
+        `Unknown social subcommand "${subcommand}": expected status, candidates, or record`,
+      );
+    }
+  } else {
+    throw new BuildCliUsageError(
+      `Unknown command "${firstPositional}": expected catalog, summary, apply, or social`,
+    );
   }
-  if (limit !== undefined && command !== "summary") {
-    throw new BuildCliUsageError("--limit is only supported with the summary command");
+
+  if (limit !== undefined && command !== "summary" && command !== "social-status") {
+    throw new BuildCliUsageError("--limit is only supported with summary or social status");
   }
-  if (filePath !== undefined && command !== "apply") {
-    throw new BuildCliUsageError("--file is only supported with the apply command");
+  if (filePath !== undefined && command !== "apply" && command !== "social-record") {
+    throw new BuildCliUsageError("--file is only supported with apply or social record");
   }
 
   return {
@@ -172,7 +213,10 @@ async function readStdinUtf8(): Promise<string> {
   });
 }
 
-async function readApplyPayloadText(filePath: string | undefined): Promise<string> {
+async function readJsonPayloadText(
+  filePath: string | undefined,
+  commandLabel: string,
+): Promise<string> {
   let rawText: string;
   if (filePath !== undefined) {
     try {
@@ -186,12 +230,12 @@ async function readApplyPayloadText(filePath: string | undefined): Promise<strin
   }
 
   if (rawText.trim().length === 0) {
-    throw new BuildCliUsageError("Empty JSON input for apply");
+    throw new BuildCliUsageError(`Empty JSON input for ${commandLabel}`);
   }
   try {
     JSON.parse(rawText);
   } catch {
-    throw new BuildCliUsageError("Invalid JSON input for apply");
+    throw new BuildCliUsageError(`Invalid JSON input for ${commandLabel}`);
   }
   return rawText;
 }
@@ -211,7 +255,8 @@ function formatErrorPayload(status: number, bodyText: string): string {
 
 /**
  * Entry point for `bin/bot-world-build`. Queries `GET /api/organic/catalog`,
- * `GET /api/organic/summary`, or posts JSON payloads to `POST /api/organic/actions`.
+ * `GET /api/organic/summary`, `GET /api/organic/social`, `GET /api/organic/social/candidates`,
+ * or posts JSON payloads to `POST /api/organic/actions` and `POST /api/organic/social/encounters`.
  */
 export async function runOrganicBuildCli(
   argv: readonly string[] = process.argv.slice(2),
@@ -233,29 +278,54 @@ export async function runOrganicBuildCli(
 
   let endpoint: string;
   let init: RequestInit;
-  if (parsed.command === "catalog") {
-    endpoint = `${parsed.baseUrl}/api/organic/catalog`;
-    init = { method: "GET" };
-  } else if (parsed.command === "summary") {
-    const query = parsed.limit !== undefined ? `?limit=${parsed.limit}` : "";
-    endpoint = `${parsed.baseUrl}/api/organic/summary${query}`;
-    init = { method: "GET" };
-  } else {
-    let payloadText: string;
-    try {
-      payloadText = await readApplyPayloadText(parsed.filePath);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Invalid apply input";
-      process.stderr.write(`bot-world-build: ${message}\n${USAGE_MESSAGE}\n`);
-      process.exitCode = 2;
-      return;
+  switch (parsed.command) {
+    case "catalog":
+      endpoint = `${parsed.baseUrl}/api/organic/catalog`;
+      init = { method: "GET" };
+      break;
+    case "summary": {
+      const query = parsed.limit !== undefined ? `?limit=${parsed.limit}` : "";
+      endpoint = `${parsed.baseUrl}/api/organic/summary${query}`;
+      init = { method: "GET" };
+      break;
     }
-    endpoint = `${parsed.baseUrl}/api/organic/actions`;
-    init = {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: payloadText,
-    };
+    case "social-status": {
+      const query = parsed.limit !== undefined ? `?limit=${parsed.limit}` : "";
+      endpoint = `${parsed.baseUrl}/api/organic/social${query}`;
+      init = { method: "GET" };
+      break;
+    }
+    case "social-candidates":
+      endpoint = `${parsed.baseUrl}/api/organic/social/candidates`;
+      init = { method: "GET" };
+      break;
+    case "apply":
+    case "social-record": {
+      const commandLabel = parsed.command === "apply" ? "apply" : "social record";
+      let payloadText: string;
+      try {
+        payloadText = await readJsonPayloadText(parsed.filePath, commandLabel);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : `Invalid ${commandLabel} input`;
+        process.stderr.write(`bot-world-build: ${message}\n${USAGE_MESSAGE}\n`);
+        process.exitCode = 2;
+        return;
+      }
+      endpoint =
+        parsed.command === "apply"
+          ? `${parsed.baseUrl}/api/organic/actions`
+          : `${parsed.baseUrl}/api/organic/social/encounters`;
+      init = {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payloadText,
+      };
+      break;
+    }
+    default: {
+      const unreachable: never = parsed.command;
+      throw new Error(`Unhandled CLI command: ${String(unreachable)}`);
+    }
   }
 
   let response: Response;

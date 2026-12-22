@@ -56,6 +56,7 @@ export interface ZoneLabelModel {
 interface MarkerLabelInput {
   readonly id: string;
   readonly name: string;
+  readonly providerTag?: string | null;
   readonly peersText: string | null;
   readonly screen: ScreenPoint;
   readonly metrics?: AvatarVisualMetrics;
@@ -92,6 +93,12 @@ const DOT_OVERLAP_PENALTY = 10_000;
 const WRONG_ZONE_PENALTY = 500;
 const WRONG_ZONE_SAMPLE_STEP = 25;
 const BASE_MARKER_RADIUS = 16;
+
+/** Typography and spacing metrics for the compact multi-provider pill tag beside bot names. */
+export const PROVIDER_TAG_FONT_SIZE = 9.5;
+export const PROVIDER_TAG_GAP_X = 5;
+const PROVIDER_TAG_PAD_X = 4;
+export const PROVIDER_TAG_HEIGHT = 14;
 
 const NARROW_CHARS = new Set("ilI1.,:;|tfrj!'");
 const EXTRA_WIDE_CHARS = new Set("WMmw@%&");
@@ -149,11 +156,22 @@ function measureZoneLabel(
   };
 }
 
+/** Measures the pixel width of a compact provider tag pill. */
+export function measureProviderTagPillWidth(tag: string): number {
+  return estimateTextWidth(tag, PROVIDER_TAG_FONT_SIZE) + PROVIDER_TAG_PAD_X * 2;
+}
+
 function measureMarkerLabel(
   name: string,
   peersText: string | null,
+  providerTag?: string | null,
 ): { readonly width: number; readonly height: number } {
-  const nameWidth = estimateTextWidth(name, 12) + 14;
+  const baseNameWidth = estimateTextWidth(name, 12);
+  const tagExtraWidth =
+    providerTag !== undefined && providerTag !== null && providerTag.length > 0
+      ? PROVIDER_TAG_GAP_X + measureProviderTagPillWidth(providerTag)
+      : 0;
+  const nameWidth = baseNameWidth + tagExtraWidth + 14;
   if (peersText === null) {
     return {
       width: Math.max(24, nameWidth),
@@ -1828,7 +1846,7 @@ export function layoutMarkerLabels(
       height: pad.top + pad.bottom,
     };
     const preferBelow = homePreferBelow.has(marker.id);
-    const size = measureMarkerLabel(marker.name, marker.peersText);
+    const size = measureMarkerLabel(marker.name, marker.peersText, marker.providerTag);
     const markerZoneId =
       zoneByTileKey !== null ? zoneIdAtScreen(marker.screen, zoneByTileKey, projection) : null;
     const defaultCenterY = preferBelow

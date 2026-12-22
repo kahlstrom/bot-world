@@ -12,7 +12,9 @@ const ORGANIC_TOWN_FILENAME = "organic-town.json";
 const ORGANIC_PERSONAS_FILENAME = "organic-personas.json";
 const ORGANIC_BUILD_LOG_FILENAME = "organic-build-log.json";
 const ORGANIC_OWNERSHIP_FILENAME = "organic-ownership.json";
+const ORGANIC_SOCIAL_FILENAME = "organic-social.json";
 const CONFIG_FILENAME = "bot-world.config.json";
+const BOT_WORLD_SETTINGS_FILENAME = "bot-world.settings.json";
 const LOCAL_CONFIG_FILENAME = "bot-world.local.json";
 
 interface PackConfig {
@@ -31,10 +33,12 @@ interface DataPathsChoice {
   readonly dataDir: string;
   readonly avatarsFile: string;
   readonly configFile: string;
+  readonly settingsFile: string;
   readonly townFile: string;
   readonly personasFile: string;
   readonly buildLogFile: string;
   readonly ownershipFile: string;
+  readonly socialFile: string;
   readonly localConfigFile: string;
   readonly usedFallback: boolean;
   readonly reason: string | null;
@@ -104,10 +108,11 @@ function chooseDataDir(options: ChooseDataPathsOptions): {
 
 /**
  * Chooses the organic world data paths (`organic-avatars.json`, `organic-town.json`,
- * `organic-personas.json`, `organic-build-log.json`, `organic-ownership.json`) and
- * `bot-world.config.json` in the same data folder. In development it always uses
- * `<repo>/data/`. In packaged builds it uses `<packedRepoDataDir>/` when that folder
- * exists, falling back to `<userDataDir>/` when missing.
+ * `organic-personas.json`, `organic-build-log.json`, `organic-ownership.json`,
+ * `organic-social.json`), `bot-world.config.json`, and `bot-world.settings.json` in
+ * the same data folder. In development it always uses `<repo>/data/`. In packaged
+ * builds it uses `<packedRepoDataDir>/` when that folder exists, falling back to
+ * `<userDataDir>/` when missing.
  */
 export function chooseDataPaths(options: ChooseDataPathsOptions): DataPathsChoice {
   const dirChoice = chooseDataDir(options);
@@ -120,10 +125,12 @@ export function chooseDataPaths(options: ChooseDataPathsOptions): DataPathsChoic
     dataDir: dirChoice.dataDir,
     avatarsFile: join(dirChoice.dataDir, ORGANIC_AVATARS_FILENAME),
     configFile: join(dirChoice.dataDir, CONFIG_FILENAME),
+    settingsFile: join(dirChoice.dataDir, BOT_WORLD_SETTINGS_FILENAME),
     townFile: join(dirChoice.dataDir, ORGANIC_TOWN_FILENAME),
     personasFile: join(dirChoice.dataDir, ORGANIC_PERSONAS_FILENAME),
     buildLogFile: join(dirChoice.dataDir, ORGANIC_BUILD_LOG_FILENAME),
     ownershipFile: join(dirChoice.dataDir, ORGANIC_OWNERSHIP_FILENAME),
+    socialFile: join(dirChoice.dataDir, ORGANIC_SOCIAL_FILENAME),
     localConfigFile: join(localConfigDir, LOCAL_CONFIG_FILENAME),
     usedFallback: dirChoice.usedFallback,
     reason: dirChoice.reason,
@@ -146,10 +153,12 @@ export function buildDesktopServerOptions(options: {
     staticDir: options.staticDir,
     avatarsFile: options.dataPaths.avatarsFile,
     configFile: options.dataPaths.configFile,
+    settingsFile: options.dataPaths.settingsFile,
     townFile: options.dataPaths.townFile,
     personasFile: options.dataPaths.personasFile,
     buildLogFile: options.dataPaths.buildLogFile,
     ownershipFile: options.dataPaths.ownershipFile,
+    socialFile: options.dataPaths.socialFile,
     localConfigFile: resolveLocalConfigPath(null, options.dataPaths.localConfigFile),
   };
 }

@@ -1,19 +1,19 @@
 # Bot World
 
-Bot World is a local isometric status world for your [Grok Bot](https://docs.x.ai/grok-bot/get-started) desktop app agents. Each bot in your roster walks around a code-drawn, room-based town with a customizable pixel-art avatar whose location, movement, and visual cues reflect its live activity — powered strictly by local read-only metadata, with nothing sent over the network.
+Bot World is a local isometric status world for your AI agents across [Grok Bot](https://docs.x.ai/grok-bot/get-started), **Hermes**, **OpenBot**, and **Orca** — one provider at a time or mixed together in the same town (plus a local `POST /api/providers/push` endpoint for custom tools). Each bot in your roster walks around a code-drawn, room-based town with a customizable pixel-art avatar whose location, movement, and visual cues reflect its live activity — powered strictly by local read-only metadata, with nothing sent over the network.
 
 ## Capabilities
 
 ### Live roster and status feed
 
-Bot World polls Grok Bot's local cache read-only every 5 seconds to track your roster, bot states, peers, and app heartbeat. Every bot is shown in one of six visible states using both color and shape cues:
+Bot World polls your enabled local bot providers (**Grok Bot**, **Hermes**, **OpenBot**, **Orca**, and optional loopback `http-push`) read-only every 5 seconds to track your roster, bot states, peers, and provider health. Toggle providers, daily social interaction caps (`0` to `288`/day with a 5-minute minimum interval), and map panel visibility (`World Log` / `Town Social`) live from the **Settings** drawer (gear icon to the right of `Edit map`). When more than one provider is active, avatars display a provider badge. Every bot is shown in one of six visible states using both color and shape cues:
 
 - **Working** — an unanswered inbound message within the last 15 minutes (extended by a 5-minute hold after each mid-turn `send-message` entry until an assistant reply arrives), or a live entry in the [job registry](#job-registry); sits at an office desk with an active ring.
 - **Collaborating** — a bot-to-bot handoff within the last 10 minutes; gathers in the Meeting Room with a link line between peers.
 - **Waiting** — awaiting a user response or an unanswered widget; sits in the CEO Office when present (or on a park bench otherwise) with a `!` badge.
 - **Idle** — active within the last 24 hours; relaxes on a park bench with occasional short strolls.
 - **Off** — no activity for 24 hours; stands dimmed beside its bed in its assigned home (or sleeps in the Park if unassigned) with a `z` indicator.
-- **Feed stale** — the Grok Bot desktop app is closed or its heartbeat is older than 60 seconds; avatars dim, hold their last known positions, and a stale-feed banner appears.
+- **Feed stale** — every enabled provider is closed or stale; avatars dim, hold their last known positions, and a stale-feed banner appears (if only a subset of providers is degraded, the rest stay live and the footer notes the degraded provider).
 
 #### What is not detectable locally
 

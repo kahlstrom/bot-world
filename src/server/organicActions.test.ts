@@ -69,6 +69,7 @@ async function createOrganicHarness(options?: {
   const personasFile = join(dir, "organic-personas.json");
   const buildLogFile = join(dir, "organic-build-log.json");
   const ownershipFile = join(dir, "organic-ownership.json");
+  const socialFile = join(dir, "organic-social.json");
   const configFile = join(dir, "bot-world.config.json");
   const localConfigFile = join(dir, "bot-world.local.json");
 
@@ -112,6 +113,7 @@ async function createOrganicHarness(options?: {
       personasFile,
       buildLogFile,
       ownershipFile,
+      socialFile,
       configFile,
       localConfigFile,
       pollMs: 5000,

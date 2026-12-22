@@ -14,6 +14,7 @@ import {
 } from "../../test/support/feedFixtures.ts";
 import { buildFullCatalogTownSpec } from "../../test/support/townFixtures.ts";
 import { readActivity } from "../feed/activity.ts";
+import type { FeedProvider } from "../feed/provider.ts";
 import { readRoster } from "../feed/roster.ts";
 import { readWeeklyUsage } from "../feed/usage.ts";
 import { removeJobRecord, writeJobRecord } from "../jobs/registry.ts";
@@ -33,6 +34,7 @@ import {
 } from "../world/townSpec.ts";
 import { DEFAULT_AVATARS_FILE, DEFAULT_ORGANIC_AVATARS_FILE } from "./avatarStore.ts";
 import { DEFAULT_ORGANIC_BUILD_LOG_FILE } from "./buildLogStore.ts";
+import { DEFAULT_ORGANIC_SOCIAL_FILE } from "./socialStore.ts";
 import { ConfigValidationError } from "./config.ts";
 import { DEFAULT_ORGANIC_PERSONAS_FILE } from "./personaStore.ts";
 import {
@@ -91,6 +93,7 @@ const ALLOWED_TOP_LEVEL_KEYS = [
   "generatedAt",
   "mode",
   "packages",
+  "providers",
   "townRevision",
   "usage",
 ] as const;
@@ -105,9 +108,20 @@ const ALLOWED_BOT_KEYS = [
   "lastActivityAt",
   "name",
   "peers",
+  "provider",
+  "providerLabel",
   "rosterOnly",
   "since",
   "state",
+] as const;
+const ALLOWED_PROVIDER_HEALTH_KEYS = [
+  "botCount",
+  "label",
+  "lastUpdatedAt",
+  "ok",
+  "providerId",
+  "stale",
+  "type",
 ] as const;
 const ALLOWED_AVATAR_KEYS = ["color", "photoKey", "shape", "version"] as const;
 const ALLOWED_APPEARANCE_KEYS = [
@@ -180,6 +194,9 @@ async function startTrackedServer(
   const buildLogFile = options?.buildLogFile ?? join(await makeTempDir(), "organic-build-log.json");
   const ownershipFile =
     options?.ownershipFile ?? join(await makeTempDir(), "organic-ownership.json");
+  const socialFile = options?.socialFile ?? join(await makeTempDir(), "organic-social.json");
+  const settingsFile =
+    options?.settingsFile ?? join(await makeTempDir(), "bot-world.settings.json");
   const configFile = options?.configFile ?? join(await makeTempDir(), "bot-world.config.json");
   const localConfigFile =
     options?.localConfigFile ?? join(await makeTempDir(), "bot-world.local.json");
@@ -191,6 +208,8 @@ async function startTrackedServer(
     personasFile,
     buildLogFile,
     ownershipFile,
+    socialFile,
+    settingsFile,
     configFile,
     localConfigFile,
   });
@@ -486,6 +505,8 @@ describe("startServer", () => {
           activity: null,
           activitySince: null,
           rosterOnly: false,
+          provider: "grok",
+          providerLabel: "Grok Bot",
         },
         {
           id: "bot-waiter",
@@ -504,6 +525,8 @@ describe("startServer", () => {
           activity: null,
           activitySince: null,
           rosterOnly: false,
+          provider: "grok",
+          providerLabel: "Grok Bot",
         },
         {
           id: "bot-off",
@@ -522,6 +545,8 @@ describe("startServer", () => {
           activity: null,
           activitySince: null,
           rosterOnly: false,
+          provider: "grok",
+          providerLabel: "Grok Bot",
         },
         {
           id: privateBotId,
@@ -540,8 +565,15 @@ describe("startServer", () => {
           activity: null,
           activitySince: null,
           rosterOnly: true,
+          provider: "grok",
+          providerLabel: "Grok Bot",
         },
       ]);
+
+      expect(body.providers).toHaveLength(1);
+      for (const providerHealth of body.providers ?? []) {
+        expect(Object.keys(providerHealth).sort()).toEqual([...ALLOWED_PROVIDER_HEALTH_KEYS]);
+      }
 
       for (const bot of body.bots) {
         expect(Object.keys(bot).sort()).toEqual([...ALLOWED_BOT_KEYS]);
@@ -3694,6 +3726,7 @@ describe("startServer", () => {
     expect(DEFAULT_ORGANIC_AVATARS_FILE).not.toBe(DEFAULT_AVATARS_FILE);
     expect(DEFAULT_ORGANIC_PERSONAS_FILE).toMatch(/organic-personas\.json$/);
     expect(DEFAULT_ORGANIC_BUILD_LOG_FILE).toMatch(/organic-build-log\.json$/);
+    expect(DEFAULT_ORGANIC_SOCIAL_FILE).toMatch(/organic-social\.json$/);
 
     await writeHeartbeat(sessionsDir, now);
     await writeSlice(cacheDir, "sand.client.slice.account.acct-org.roster.last-roster", {
@@ -4131,6 +4164,21 @@ describe("startServer", () => {
         pollMs: 5000,
       }),
     ).rejects.toThrow(/malformed JSON/i);
+
+    // Corrupt social file fails startup loudly in organic mode.
+    const corruptSocialFile = join(storeDir, "corrupt-social.json");
+    await writeFile(corruptSocialFile, "{bad-social-json", "utf8");
+    await expect(
+      startTrackedServer({
+        mode: "organic",
+        port: 0,
+        cacheDir,
+        sessionsDir,
+        socialFile: corruptSocialFile,
+        configFile,
+        pollMs: 5000,
+      }),
+    ).rejects.toThrow(/Failed to parse social store JSON/i);
   });
 
   it("isolates classic mode from organic-personas.json and organic-build-log.json: never reads, writes, or creates them", async () => {
@@ -4242,9 +4290,11 @@ describe("startServer", () => {
     const corruptPersonasFile = join(corruptDir, "organic-personas.json");
     const corruptBuildLogFile = join(corruptDir, "organic-build-log.json");
     const corruptOwnershipFile = join(corruptDir, "organic-ownership.json");
+    const corruptSocialFile = join(corruptDir, "organic-social.json");
     await writeFile(corruptPersonasFile, "{corrupt-personas", "utf8");
     await writeFile(corruptBuildLogFile, "{corrupt-log", "utf8");
     await writeFile(corruptOwnershipFile, "{corrupt-ownership", "utf8");
+    await writeFile(corruptSocialFile, "{corrupt-social", "utf8");
 
     const classicWithCorruptOrganic = await startTrackedServer({
       mode: "classic",
@@ -4254,6 +4304,7 @@ describe("startServer", () => {
       personasFile: corruptPersonasFile,
       buildLogFile: corruptBuildLogFile,
       ownershipFile: corruptOwnershipFile,
+      socialFile: corruptSocialFile,
       pollMs: 5000,
     });
     expect(await (await fetch(`${classicWithCorruptOrganic.url}/api/personas`)).json()).toEqual({});
@@ -4340,6 +4391,1142 @@ describe("startServer", () => {
       scripts: {
         "serve:organic": expect.stringMatching(/--organic/),
       },
+    });
+  });
+
+  it("merges configured providers, keeps healthy bots live when a configured provider is unavailable or throws", async () => {
+    const cacheDir = await makeTempDir();
+    const sessionsDir = await makeTempDir();
+    const missingOrcaDir = join(await makeTempDir(), "missing-orca");
+    const now = Date.now();
+    await writeHeartbeat(sessionsDir, now);
+    await writeSlice(cacheDir, "sand.client.slice.account.acct-1.roster.last-roster", {
+      schemaVersion: 4,
+      value: {
+        rows: [{ id: "grok-qa-uuid", name: "QA", lastActivityAt: now - 30_000 }],
+      },
+    });
+    const configFile = await writeTempConfig({
+      feedProviders: [
+        { type: "grok" },
+        { type: "orca", label: "Orca Local", dataDir: missingOrcaDir },
+        { type: "hermes", enabled: false },
+      ],
+    });
+
+    const configuredServer = await startTrackedServer({
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      configFile,
+      pollMs: 5000,
+    });
+
+    const configuredWorld = (await fetchWorld(configuredServer.url)).body;
+    expect(configuredWorld.feedStale).toBe(false);
+    expect(configuredWorld.error).toBeNull();
+    expect(configuredWorld.bots.map((b) => ({ id: b.id, name: b.name, provider: b.provider }))).toEqual([
+      { id: "grok-qa-uuid", name: "QA", provider: "grok" },
+    ]);
+    expect(configuredWorld.providers).toEqual([
+      expect.objectContaining({
+        providerId: "grok",
+        type: "grok",
+        label: "Grok Bot",
+        ok: true,
+        stale: false,
+        botCount: 1,
+      }),
+      {
+        providerId: "orca",
+        type: "orca",
+        label: "Orca Local",
+        ok: false,
+        stale: true,
+        botCount: 0,
+        lastUpdatedAt: null,
+        error: "Orca data directories not found",
+      },
+    ]);
+
+    // Injected multi-provider server: two healthy providers with colliding display name + one throwing provider.
+    const multiServer = await startTrackedServer({
+      port: 0,
+      pollMs: 5000,
+      providers: [
+        {
+          id: "grok",
+          type: "grok",
+          label: "Grok Bot",
+          poll(pollNow) {
+            return {
+              bots: [
+                {
+                  id: "grok-qa-uuid",
+                  name: "QA",
+                  avatar: { color: null, shape: null, version: null, photoKey: null },
+                  state: "working",
+                  since: pollNow - 10_000,
+                  lastActivityAt: pollNow - 10_000,
+                  peers: [],
+                  activity: null,
+                  activitySince: null,
+                  rosterOnly: false,
+                  provider: "grok",
+                  providerLabel: "Grok Bot",
+                },
+              ],
+              health: {
+                providerId: "grok",
+                type: "grok",
+                label: "Grok Bot",
+                ok: true,
+                stale: false,
+                botCount: 1,
+                lastUpdatedAt: pollNow,
+              },
+            };
+          },
+        },
+        {
+          id: "orca",
+          type: "orca",
+          label: "Orca",
+          poll(pollNow) {
+            return {
+              bots: [
+                {
+                  id: "orca:qa-1",
+                  name: "QA",
+                  avatar: { color: null, shape: null, version: null, photoKey: null },
+                  state: "idle",
+                  since: pollNow - 20_000,
+                  lastActivityAt: pollNow - 20_000,
+                  peers: [],
+                  activity: null,
+                  activitySince: null,
+                  rosterOnly: false,
+                  provider: "orca",
+                  providerLabel: "Orca",
+                },
+              ],
+              health: {
+                providerId: "orca",
+                type: "orca",
+                label: "Orca",
+                ok: true,
+                stale: false,
+                botCount: 1,
+                lastUpdatedAt: pollNow,
+              },
+            };
+          },
+        },
+        {
+          id: "hermes",
+          type: "hermes",
+          label: "Hermes",
+          poll() {
+            throw new Error("Simulated provider crash");
+          },
+        },
+      ],
+    });
+
+    const multiWorld = (await fetchWorld(multiServer.url)).body;
+    expect(multiWorld.feedStale).toBe(false);
+    expect(multiWorld.error).toBeNull();
+    expect(
+      multiWorld.bots.map((b) => ({
+        id: b.id,
+        name: b.name,
+        provider: b.provider,
+        providerLabel: b.providerLabel,
+      })),
+    ).toEqual([
+      { id: "grok-qa-uuid", name: "QA", provider: "grok", providerLabel: "Grok Bot" },
+      { id: "orca:qa-1", name: "QA", provider: "orca", providerLabel: "Orca" },
+    ]);
+    expect(multiWorld.providers).toHaveLength(3);
+    expect(multiWorld.providers?.[2]).toEqual({
+      providerId: "hermes",
+      type: "hermes",
+      label: "Hermes",
+      ok: false,
+      stale: true,
+      botCount: 0,
+      lastUpdatedAt: null,
+      error: "Simulated provider crash",
+    });
+  });
+
+  it("handles loopback POST /api/providers/push with routing, bearer auth, size caps, and immediate /api/world refresh", async () => {
+    const cacheDir = await makeTempDir();
+    const sessionsDir = await makeTempDir();
+    const now = Date.now();
+    await writeHeartbeat(sessionsDir, now);
+    await writeSlice(cacheDir, "sand.client.slice.account.acct-push.roster.last-roster", {
+      schemaVersion: 4,
+      value: { rows: [{ id: "grok-main", name: "GrokMain", lastActivityAt: now - 5_000 }] },
+    });
+
+    // 1. Returns 404 when no http-push provider is configured.
+    const noPushServer = await startTrackedServer({
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      pollMs: 5000,
+    });
+    const noPushRes = await fetch(`${noPushServer.url}/api/providers/push`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bots: [] }),
+    });
+    expect(noPushRes.status).toBe(404);
+    expect(await noPushRes.json()).toEqual({ error: "No http-push provider configured" });
+
+    // 2. Single configured http-push provider with bearer token auth.
+    vi.stubEnv("BOT_WORLD_PUSH_SECRET_TEST", "push-token-alpha-999");
+    const singlePushConfig = await writeTempConfig({
+      feedProviders: [
+        { type: "grok" },
+        {
+          type: "http-push",
+          id: "ext-push",
+          label: "External Push",
+          tokenEnv: "BOT_WORLD_PUSH_SECRET_TEST",
+          ttlMs: 120_000,
+        },
+      ],
+    });
+    const pushServer = await startTrackedServer({
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      configFile: singlePushConfig,
+      pollMs: 5000,
+    });
+
+    // Rejects non-POST, evil Host, missing/wrong bearer token, invalid JSON/payload, oversized body, unknown provider id.
+    const getRes = await fetch(`${pushServer.url}/api/providers/push`);
+    expect(getRes.status).toBe(405);
+    expect(getRes.headers.get("allow")).toBe("POST");
+
+    const evilHostRes = await requestWithHost(
+      pushServer.port,
+      "/api/providers/push",
+      `evil.example:${pushServer.port}`,
+      { method: "POST" },
+    );
+    expect(evilHostRes.status).toBe(403);
+
+    const missingAuth = await fetch(`${pushServer.url}/api/providers/push`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bots: [{ id: "w1", name: "W1", state: "working" }] }),
+    });
+    expect(missingAuth.status).toBe(401);
+
+    const wrongAuth = await fetch(`${pushServer.url}/api/providers/push`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer wrong-secret",
+      },
+      body: JSON.stringify({ bots: [{ id: "w1", name: "W1", state: "working" }] }),
+    });
+    expect(wrongAuth.status).toBe(401);
+
+    const badPayload = await fetch(`${pushServer.url}/api/providers/push`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer push-token-alpha-999",
+      },
+      body: JSON.stringify({ bots: [{ id: "w1", name: "W1", state: "bogus" }] }),
+    });
+    expect(badPayload.status).toBe(400);
+
+    const unknownProvider = await fetch(`${pushServer.url}/api/providers/push`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer push-token-alpha-999",
+      },
+      body: JSON.stringify({ provider: "other-push", bots: [] }),
+    });
+    expect(unknownProvider.status).toBe(404);
+
+    const oversized = await fetch(`${pushServer.url}/api/providers/push`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer push-token-alpha-999",
+      },
+      body: JSON.stringify({ bots: [{ id: "w1", name: "x".repeat(140 * 1024), state: "idle" }] }),
+    });
+    expect(oversized.status).toBe(413);
+
+    // Valid push omits provider (routes to sole http-push provider) and updates /api/world immediately.
+    const validPush = await fetch(`${pushServer.url}/api/providers/push`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer push-token-alpha-999",
+      },
+      body: JSON.stringify({
+        bots: [
+          { id: "worker-1", name: "External Worker", state: "working" },
+          { id: "worker-2", name: "External Reviewer", state: "waiting" },
+        ],
+      }),
+    });
+    expect(validPush.status).toBe(200);
+    expect(await validPush.json()).toEqual({ ok: true, count: 2 });
+
+    const worldAfterPush = (await fetchWorld(pushServer.url)).body;
+    expect(worldAfterPush.feedStale).toBe(false);
+    expect(
+      worldAfterPush.bots.map((b) => ({
+        id: b.id,
+        name: b.name,
+        state: b.state,
+        provider: b.provider,
+        providerLabel: b.providerLabel,
+      })),
+    ).toEqual([
+      {
+        id: "grok-main",
+        name: "GrokMain",
+        state: "idle",
+        provider: "grok",
+        providerLabel: "Grok Bot",
+      },
+      {
+        id: "ext-push:worker-1",
+        name: "External Worker",
+        state: "working",
+        provider: "ext-push",
+        providerLabel: "External Push",
+      },
+      {
+        id: "ext-push:worker-2",
+        name: "External Reviewer",
+        state: "waiting",
+        provider: "ext-push",
+        providerLabel: "External Push",
+      },
+    ]);
+
+    // 3. Multiple http-push providers require explicit provider id and check each provider's own tokenEnv.
+    vi.stubEnv("BOT_WORLD_PUSH_TOKEN_B", "secret-b");
+    const multiPushConfig = await writeTempConfig({
+      feedProviders: [
+        { type: "http-push", id: "push-a", label: "Push A" },
+        { type: "http-push", id: "push-b", label: "Push B", tokenEnv: "BOT_WORLD_PUSH_TOKEN_B" },
+      ],
+    });
+    const multiPushServer = await startTrackedServer({
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      configFile: multiPushConfig,
+      pollMs: 5000,
+    });
+
+    const ambiguousPush = await fetch(`${multiPushServer.url}/api/providers/push`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bots: [{ id: "a", name: "A", state: "idle" }] }),
+    });
+    expect(ambiguousPush.status).toBe(400);
+
+    const pushBUnauth = await fetch(`${multiPushServer.url}/api/providers/push`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider: "push-b",
+        bots: [{ id: "b", name: "B", state: "idle" }],
+      }),
+    });
+    expect(pushBUnauth.status).toBe(401);
+
+    const pushAOk = await fetch(`${multiPushServer.url}/api/providers/push`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider: "push-a",
+        bots: [{ id: "a", name: "Bot A", state: "idle" }],
+      }),
+    });
+    expect(pushAOk.status).toBe(200);
+
+    const pushBOk = await fetch(`${multiPushServer.url}/api/providers/push`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer secret-b",
+      },
+      body: JSON.stringify({
+        provider: "push-b",
+        bots: [{ id: "b", name: "Bot B", state: "working" }],
+      }),
+    });
+    expect(pushBOk.status).toBe(200);
+
+    const multiPushWorld = (await fetchWorld(multiPushServer.url)).body;
+    expect(multiPushWorld.bots.map((b) => b.id)).toEqual(["push-a:a", "push-b:b"]);
+  });
+
+  it("supports cross-provider coexistence across organic avatars, personas, ownership, and social encounters", async () => {
+    const storeDir = await makeTempDir();
+    const avatarsFile = join(storeDir, "organic-avatars.json");
+    const townFile = join(storeDir, "organic-town.json");
+    const personasFile = join(storeDir, "organic-personas.json");
+    const buildLogFile = join(storeDir, "organic-build-log.json");
+    const ownershipFile = join(storeDir, "organic-ownership.json");
+    const socialFile = join(storeDir, "organic-social.json");
+
+    const grokId = "11111111-1111-4111-8111-111111111111";
+    const orcaId = "orca:abc-123";
+    const openbotId = "openbot:agent-1";
+    const hermesId = "hermes:default";
+
+    const makeStaticProviders = (): readonly FeedProvider[] => [
+      {
+        id: "grok",
+        type: "grok",
+        label: "Grok Bot",
+        poll(pollNow) {
+          return {
+            bots: [
+              {
+                id: grokId,
+                name: "QA",
+                avatar: { color: null, shape: null, version: null, photoKey: null },
+                state: "idle",
+                since: pollNow - 60_000,
+                lastActivityAt: pollNow - 60_000,
+                peers: [],
+                activity: null,
+                activitySince: null,
+                rosterOnly: false,
+                provider: "grok",
+                providerLabel: "Grok Bot",
+              },
+            ],
+            rosterLoaded: true,
+            health: {
+              providerId: "grok",
+              type: "grok",
+              label: "Grok Bot",
+              ok: true,
+              stale: false,
+              botCount: 1,
+              lastUpdatedAt: pollNow,
+            },
+          };
+        },
+      },
+      {
+        id: "orca",
+        type: "orca",
+        label: "Orca",
+        poll(pollNow) {
+          return {
+            bots: [
+              {
+                id: orcaId,
+                name: "QA",
+                avatar: { color: null, shape: null, version: null, photoKey: null },
+                state: "idle",
+                since: pollNow - 30_000,
+                lastActivityAt: pollNow - 30_000,
+                peers: [],
+                activity: null,
+                activitySince: null,
+                rosterOnly: false,
+                provider: "orca",
+                providerLabel: "Orca",
+              },
+            ],
+            rosterLoaded: true,
+            health: {
+              providerId: "orca",
+              type: "orca",
+              label: "Orca",
+              ok: true,
+              stale: false,
+              botCount: 1,
+              lastUpdatedAt: pollNow,
+            },
+          };
+        },
+      },
+      {
+        id: "openbot",
+        type: "openbot",
+        label: "OpenBot",
+        poll(pollNow) {
+          return {
+            bots: [
+              {
+                id: openbotId,
+                name: "Ru'latrixia",
+                avatar: { color: null, shape: null, version: null, photoKey: null },
+                state: "idle",
+                since: pollNow - 20_000,
+                lastActivityAt: pollNow - 20_000,
+                peers: [],
+                activity: null,
+                activitySince: null,
+                rosterOnly: false,
+                provider: "openbot",
+                providerLabel: "OpenBot",
+              },
+            ],
+            rosterLoaded: true,
+            health: {
+              providerId: "openbot",
+              type: "openbot",
+              label: "OpenBot",
+              ok: true,
+              stale: false,
+              botCount: 1,
+              lastUpdatedAt: pollNow,
+            },
+          };
+        },
+      },
+      {
+        id: "hermes",
+        type: "hermes",
+        label: "Hermes",
+        poll(pollNow) {
+          return {
+            bots: [
+              {
+                id: hermesId,
+                name: "Hermes",
+                avatar: { color: null, shape: null, version: null, photoKey: null },
+                state: "idle",
+                since: pollNow - 10_000,
+                lastActivityAt: pollNow - 10_000,
+                peers: [],
+                activity: null,
+                activitySince: null,
+                rosterOnly: false,
+                provider: "hermes",
+                providerLabel: "Hermes",
+              },
+            ],
+            rosterLoaded: true,
+            health: {
+              providerId: "hermes",
+              type: "hermes",
+              label: "Hermes",
+              ok: true,
+              stale: false,
+              botCount: 1,
+              lastUpdatedAt: pollNow,
+            },
+          };
+        },
+      },
+    ];
+
+    const server1 = await startTrackedServer({
+      mode: "organic",
+      port: 0,
+      avatarsFile,
+      townFile,
+      personasFile,
+      buildLogFile,
+      ownershipFile,
+      socialFile,
+      pollMs: 5000,
+      providers: makeStaticProviders(),
+    });
+
+    // 1. Avatars store accepts bare Grok UUID + namespaced provider IDs via encoded URL segments.
+    const orcaAppearance: AvatarAppearance = {
+      race: "dark-elf",
+      sex: "female",
+      height: "tall",
+      build: "slim",
+      hair: "silver",
+      skin: "pale",
+      clothing: "violet",
+    };
+    const hermesAppearance: AvatarAppearance = {
+      race: "dwarf",
+      sex: "male",
+      height: "short",
+      build: "stocky",
+      hair: "blonde",
+      skin: "tan",
+      clothing: "gold",
+    };
+
+    const putOrcaAvatar = await fetch(
+      `${server1.url}/api/avatars/${encodeURIComponent(orcaId)}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(orcaAppearance),
+      },
+    );
+    expect(putOrcaAvatar.status).toBe(200);
+    expect(await putOrcaAvatar.json()).toEqual(orcaAppearance);
+
+    const putHermesAvatar = await fetch(
+      `${server1.url}/api/avatars/${encodeURIComponent(hermesId)}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(hermesAppearance),
+      },
+    );
+    expect(putHermesAvatar.status).toBe(200);
+
+    // 2. Personas store accepts bare Grok UUID + namespaced IDs.
+    for (const [botId, title] of [
+      [grokId, "Grok Reviewer"],
+      [orcaId, "Orca Reviewer"],
+      [openbotId, "OpenBot Architect"],
+      [hermesId, "Hermes Runner"],
+    ] as const) {
+      const res = await fetch(`${server1.url}/api/personas/${encodeURIComponent(botId)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title,
+          bio: `Bio for ${botId}`,
+          criteria: "Build welcoming cross-provider spaces.",
+        }),
+      });
+      expect(res.status).toBe(200);
+    }
+
+    const personasRes = await fetch(`${server1.url}/api/personas`);
+    expect(personasRes.status).toBe(200);
+    expect(Object.keys(await personasRes.json()).sort()).toEqual(
+      [grokId, hermesId, openbotId, orcaId].sort(),
+    );
+
+    // 3. Organic ownership & actions accept bare Grok UUID + namespaced IDs and enforce cross-provider ownership.
+    const grokBuild = await fetch(`${server1.url}/api/organic/actions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        botId: grokId,
+        reason: "Place a tree near the plaza",
+        actions: [{ type: "placeItem", kind: "tree", x: 5, y: 5 }],
+      }),
+    });
+    expect(grokBuild.status).toBe(200);
+
+    const orcaBuild = await fetch(`${server1.url}/api/organic/actions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        botId: orcaId,
+        reason: "Place a bench for cross-provider chats",
+        actions: [{ type: "placeItem", kind: "bench-seat", x: 8, y: 8 }],
+      }),
+    });
+    expect(orcaBuild.status).toBe(200);
+    const orcaBuildBody: unknown = await orcaBuild.json();
+    const orcaBenchId =
+      typeof orcaBuildBody === "object" &&
+      orcaBuildBody !== null &&
+      "createdItemIds" in orcaBuildBody &&
+      Array.isArray(orcaBuildBody.createdItemIds) &&
+      typeof orcaBuildBody.createdItemIds[0] === "string"
+        ? orcaBuildBody.createdItemIds[0]
+        : undefined;
+    expect(orcaBenchId).toBeDefined();
+
+    // OpenBot cannot remove Orca's owned bench (409 conflict referencing orca:abc-123).
+    const conflictRemove = await fetch(`${server1.url}/api/organic/actions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        botId: openbotId,
+        reason: "Try removing another provider bot's item",
+        actions: [{ type: "removeItem", itemId: orcaBenchId }],
+      }),
+    });
+    expect(conflictRemove.status).toBe(409);
+    expect(await conflictRemove.json()).toMatchObject({ ownerBotId: orcaId });
+
+    // 4. Organic social candidates + cross-provider encounter between bare Grok UUID and orca:abc-123 + openbot:agent-1.
+    const candidatesRes = await fetch(`${server1.url}/api/organic/social/candidates`);
+    expect(candidatesRes.status).toBe(200);
+    const candidates: unknown = await candidatesRes.json();
+    expect(candidates).toMatchObject({
+      eligible: true,
+      participants: expect.arrayContaining([
+        expect.objectContaining({ id: expect.any(String) }),
+      ]),
+    });
+
+    const encounterRes = await fetch(`${server1.url}/api/organic/social/encounters`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        regionLabel: "Town Square",
+        participantIds: [grokId, orcaId, openbotId],
+        lines: [
+          { botId: grokId, text: "Good to see another QA bot in town!" },
+          { botId: orcaId, text: "Same here—Orca bench is open anytime." },
+          { botId: openbotId, text: "Count OpenBot in for coffee." },
+        ],
+        trace: {
+          type: "relationshipTag",
+          botIds: [orcaId, grokId],
+          tag: "Cross-provider QA allies",
+        },
+      }),
+    });
+    expect(encounterRes.status).toBe(200);
+    expect(await encounterRes.json()).toMatchObject({
+      ok: true,
+      encounter: { participantIds: [grokId, orcaId, openbotId] },
+      relationshipTag: {
+        pairKey: `${grokId}::${orcaId}`,
+        botIds: [grokId, orcaId],
+      },
+    });
+
+    // Restart server and verify all 4 organic stores reload namespaced IDs cleanly.
+    await server1.stop();
+    const server2 = await startTrackedServer({
+      mode: "organic",
+      port: 0,
+      avatarsFile,
+      townFile,
+      personasFile,
+      buildLogFile,
+      ownershipFile,
+      socialFile,
+      pollMs: 5000,
+      providers: makeStaticProviders(),
+    });
+
+    const restartedWorld = (await fetchWorld(server2.url)).body;
+    expect(restartedWorld.bots.find((b) => b.id === orcaId)?.appearance).toEqual(orcaAppearance);
+    expect(restartedWorld.bots.find((b) => b.id === hermesId)?.appearance).toEqual(
+      hermesAppearance,
+    );
+
+    const restartedSocial = await fetch(`${server2.url}/api/organic/social`);
+    expect(restartedSocial.status).toBe(200);
+    expect(await restartedSocial.json()).toMatchObject({
+      encounters: [
+        expect.objectContaining({ participantIds: [grokId, orcaId, openbotId] }),
+      ],
+      relationshipTags: [
+        expect.objectContaining({
+          pairKey: `${grokId}::${orcaId}`,
+          tag: "Cross-provider QA allies",
+        }),
+      ],
+    });
+
+    const ownershipOnDisk: unknown = JSON.parse(await readFile(ownershipFile, "utf8"));
+    expect(ownershipOnDisk).toMatchObject({
+      items: expect.objectContaining({
+        [orcaBenchId ?? ""]: orcaId,
+      }),
+    });
+    expect(JSON.stringify(ownershipOnDisk)).toContain(grokId);
+  });
+
+  it("serves GET/HEAD/PATCH /api/settings with strict validation, atomic persistence, and config-derived defaults", async () => {
+    const dir = await makeTempDir();
+    const cacheDir = join(dir, "cache");
+    const sessionsDir = join(dir, "sessions");
+    const settingsFile = join(dir, "bot-world.settings.json");
+    const now = Date.now();
+    await mkdir(cacheDir, { recursive: true });
+    await mkdir(sessionsDir, { recursive: true });
+    await writeFile(
+      join(sessionsDir, "sess.running.json"),
+      JSON.stringify({ heartbeatAtMs: now }),
+      "utf8",
+    );
+    await writeSlice(cacheDir, "sand.client.slice.account.acct-set.roster.last-roster", {
+      schemaVersion: 4,
+      value: { rows: [{ id: "bot-set-1", name: "SettingsBot", lastActivityAt: now - 10_000 }] },
+    });
+
+    const configFile = await writeTempConfig({
+      feedProviders: [
+        { type: "grok" },
+        { type: "orca", label: "Work Orca", enabled: true, dataDir: join(dir, "missing-orca") },
+        { type: "hermes", enabled: false },
+      ],
+    });
+
+    const server = await startTrackedServer({
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      configFile,
+      settingsFile,
+      pollMs: 5000,
+    });
+
+    // GET /api/settings derives initial providers from bot-world.config.json without creating file.
+    const initialRes = await fetch(`${server.url}/api/settings`);
+    expect(initialRes.status).toBe(200);
+    expect(initialRes.headers.get("cache-control")).toBe("no-store");
+    expect(await initialRes.json()).toEqual({
+      providers: { grok: true, orca: true, openbot: false, hermes: false },
+      social: { dailyCap: 3 },
+      hud: { showWorldLog: false, showTownSocial: true },
+    });
+    await expect(readFile(settingsFile, "utf8")).rejects.toThrow();
+
+    // HEAD /api/settings returns 200 with empty body.
+    const headRes = await fetch(`${server.url}/api/settings`, { method: "HEAD" });
+    expect(headRes.status).toBe(200);
+    expect(await headRes.text()).toBe("");
+
+    // Disallowed method -> 405 with Allow header; disallowed Host -> 403.
+    const postRes = await fetch(`${server.url}/api/settings`, { method: "POST" });
+    expect(postRes.status).toBe(405);
+    expect(postRes.headers.get("allow")).toBe("GET, HEAD, PATCH");
+
+    const badHostRes = await requestWithHost(server.port, "/api/settings", "evil.example:4310");
+    expect(badHostRes.status).toBe(403);
+
+    // Invalid content-type / malformed JSON / schema violations -> 400, file untouched.
+    const wrongCt = await fetch(`${server.url}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "text/plain" },
+      body: "{}",
+    });
+    expect(wrongCt.status).toBe(400);
+
+    for (const badBody of [
+      { unknownKey: true },
+      { providers: { "http-push": true } },
+      { providers: { grok: "yes" } },
+      { social: { dailyCap: -1 } },
+      { social: { dailyCap: 289 } },
+      { social: { dailyCap: 1.5 } },
+      { hud: { showWorldLog: "false" } },
+    ]) {
+      const badRes = await fetch(`${server.url}/api/settings`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(badBody),
+      });
+      expect(badRes.status).toBe(400);
+    }
+    await expect(readFile(settingsFile, "utf8")).rejects.toThrow();
+
+    // Valid partial PATCH persists atomically and returns updated full settings.
+    const patchRes = await fetch(`${server.url}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hud: { showWorldLog: true, showTownSocial: false },
+        social: { dailyCap: 12 },
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+    expect(await patchRes.json()).toEqual({
+      providers: { grok: true, orca: true, openbot: false, hermes: false },
+      social: { dailyCap: 12 },
+      hud: { showWorldLog: true, showTownSocial: false },
+    });
+
+    // Persists across server restart.
+    await server.stop();
+    const restarted = await startTrackedServer({
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      configFile,
+      settingsFile,
+      pollMs: 5000,
+    });
+    const afterRestart = await fetch(`${restarted.url}/api/settings`);
+    expect(afterRestart.status).toBe(200);
+    expect(await afterRestart.json()).toEqual({
+      providers: { grok: true, orca: true, openbot: false, hermes: false },
+      social: { dailyCap: 12 },
+      hud: { showWorldLog: true, showTownSocial: false },
+    });
+  });
+
+  it("hot-reloads feed providers live via PATCH /api/settings, preserves http-push state, and handles all providers disabled gracefully", async () => {
+    const dir = await makeTempDir();
+    const cacheDir = join(dir, "cache");
+    const sessionsDir = join(dir, "sessions");
+    const missingOrcaDir = join(dir, "missing-orca");
+    const settingsFile = join(dir, "bot-world.settings.json");
+    const now = Date.now();
+    await mkdir(cacheDir, { recursive: true });
+    await mkdir(sessionsDir, { recursive: true });
+    await writeFile(
+      join(sessionsDir, "sess.running.json"),
+      JSON.stringify({ heartbeatAtMs: now }),
+      "utf8",
+    );
+    await writeSlice(cacheDir, "sand.client.slice.account.acct-hot.roster.last-roster", {
+      schemaVersion: 4,
+      value: { rows: [{ id: "grok-hot-1", name: "GrokHot", lastActivityAt: now - 10_000 }] },
+    });
+
+    vi.stubEnv("HOT_RELOAD_PUSH_TOKEN", "hot-secret-token");
+    const configWithPush = await writeTempConfig({
+      feedProviders: [
+        { type: "grok", label: "Custom Grok" },
+        { type: "orca", id: "orca-custom", label: "Custom Orca", enabled: false, dataDir: missingOrcaDir },
+        { type: "http-push", id: "webhook", label: "Webhook Push", tokenEnv: "HOT_RELOAD_PUSH_TOKEN" },
+      ],
+    });
+
+    const server = await startTrackedServer({
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      configFile: configWithPush,
+      settingsFile,
+      pollMs: 60_000,
+    });
+
+    // Push a bot to http-push so we can verify hot-reload preserves its live in-memory state.
+    const pushRes = await fetch(`${server.url}/api/providers/push`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer hot-secret-token",
+      },
+      body: JSON.stringify({
+        bots: [{ id: "ci-1", name: "CI Runner", state: "working" }],
+      }),
+    });
+    expect(pushRes.status).toBe(200);
+
+    const worldInitial = (await fetchWorld(server.url)).body;
+    expect(worldInitial.providers?.map((p) => p.providerId)).toEqual(["grok", "webhook"]);
+    expect(worldInitial.bots.map((b) => b.id)).toEqual(["grok-hot-1", "webhook:ci-1"]);
+
+    // Toggle Orca ON (reusing configured id/label/dataDir) and Hermes ON (synthesizing default).
+    const enableMoreRes = await fetch(`${server.url}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ providers: { orca: true, hermes: true } }),
+    });
+    expect(enableMoreRes.status).toBe(200);
+
+    // Very next GET /api/world immediately reflects Orca + Hermes + preserved http-push bot!
+    const worldExpanded = (await fetchWorld(server.url)).body;
+    expect(worldExpanded.providers?.map((p) => ({ id: p.providerId, label: p.label }))).toEqual([
+      { id: "grok", label: "Custom Grok" },
+      { id: "orca-custom", label: "Custom Orca" },
+      { id: "webhook", label: "Webhook Push" },
+      { id: "hermes", label: "Hermes" },
+    ]);
+    expect(worldExpanded.bots.map((b) => b.id)).toContain("grok-hot-1");
+    expect(worldExpanded.bots.map((b) => b.id)).toContain("webhook:ci-1");
+
+    // Disable Grok -> immediately disappears while http-push bot remains intact.
+    const disableGrokRes = await fetch(`${server.url}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ providers: { grok: false, orca: false, hermes: false } }),
+    });
+    expect(disableGrokRes.status).toBe(200);
+
+    const worldPushOnly = (await fetchWorld(server.url)).body;
+    expect(worldPushOnly.providers?.map((p) => p.providerId)).toEqual(["webhook"]);
+    expect(worldPushOnly.bots.map((b) => b.id)).toEqual(["webhook:ci-1"]);
+    expect(worldPushOnly.feedStale).toBe(false);
+
+    await server.stop();
+
+    // Server without http-push: toggling all 4 providers OFF returns bots: [], providers: [], feedStale: false.
+    const allOffSettingsFile = join(dir, "all-off.settings.json");
+    const grokOnlyServer = await startTrackedServer({
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      settingsFile: allOffSettingsFile,
+      pollMs: 60_000,
+    });
+
+    expect((await fetchWorld(grokOnlyServer.url)).body.bots.map((b) => b.id)).toEqual([
+      "grok-hot-1",
+    ]);
+
+    const turnAllOff = await fetch(`${grokOnlyServer.url}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        providers: { grok: false, orca: false, openbot: false, hermes: false },
+      }),
+    });
+    expect(turnAllOff.status).toBe(200);
+
+    const worldAllOff = (await fetchWorld(grokOnlyServer.url)).body;
+    expect(worldAllOff.bots).toEqual([]);
+    expect(worldAllOff.providers).toEqual([]);
+    expect(worldAllOff.feedStale).toBe(false);
+    expect(worldAllOff.error).toBeNull();
+
+    // Toggling Grok back ON immediately restores its bots on the very next /api/world fetch.
+    const turnGrokBackOn = await fetch(`${grokOnlyServer.url}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ providers: { grok: true } }),
+    });
+    expect(turnGrokBackOn.status).toBe(200);
+
+    const worldRestored = (await fetchWorld(grokOnlyServer.url)).body;
+    expect(worldRestored.bots.map((b) => b.id)).toEqual(["grok-hot-1"]);
+    expect(worldRestored.providers?.map((p) => p.providerId)).toEqual(["grok"]);
+    expect(worldRestored.feedStale).toBe(false);
+  });
+
+  it("syncs social dailyCap live via PATCH /api/settings, enforces dailyCap=0 and 5-minute spacing, and syncs on startup", async () => {
+    const dir = await makeTempDir();
+    const cacheDir = join(dir, "cache");
+    const sessionsDir = join(dir, "sessions");
+    const socialFile = join(dir, "organic-social.json");
+    const settingsFile = join(dir, "bot-world.settings.json");
+    const now = Date.now();
+    await mkdir(cacheDir, { recursive: true });
+    await mkdir(sessionsDir, { recursive: true });
+    await writeFile(
+      join(sessionsDir, "sess.running.json"),
+      JSON.stringify({ heartbeatAtMs: now }),
+      "utf8",
+    );
+    await writeSlice(cacheDir, "sand.client.slice.account.acct-soc-sync.roster.last-roster", {
+      schemaVersion: 4,
+      value: {
+        rows: [
+          { id: "bot-a", name: "Alpha", lastActivityAt: now - 10_000 },
+          { id: "bot-b", name: "Beta", lastActivityAt: now - 15_000 },
+          { id: "bot-c", name: "Gamma", lastActivityAt: now - 20_000 },
+          { id: "bot-d", name: "Delta", lastActivityAt: now - 25_000 },
+        ],
+      },
+    });
+
+    const server = await startTrackedServer({
+      mode: "organic",
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      socialFile,
+      settingsFile,
+      pollMs: 5000,
+    });
+
+    // Set dailyCap to 0 via PATCH /api/settings -> immediately disables social encounters & candidates.
+    const disableSocialRes = await fetch(`${server.url}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ social: { dailyCap: 0 } }),
+    });
+    expect(disableSocialRes.status).toBe(200);
+
+    const overviewZero = await (await fetch(`${server.url}/api/organic/social`)).json();
+    expect(overviewZero).toMatchObject({
+      dailyBudget: { dailyCap: 0, usedToday: 0, remainingToday: 0, capReached: true },
+    });
+
+    const candidatesZero = await (await fetch(`${server.url}/api/organic/social/candidates`)).json();
+    expect(candidatesZero).toMatchObject({
+      eligible: false,
+      participants: [],
+      remainingToday: 0,
+    });
+
+    const blockedEncRes = await fetch(`${server.url}/api/organic/social/encounters`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "enc-blocked-zero",
+        participantIds: ["bot-a", "bot-b"],
+        lines: [{ botId: "bot-a", text: "Should be blocked." }],
+      }),
+    });
+    expect(blockedEncRes.status).toBe(429);
+    expect(await blockedEncRes.json()).toMatchObject({ dailyCap: 0, remainingToday: 0 });
+
+    // Raise dailyCap to 288 via PATCH /api/settings -> first encounter succeeds, immediate second hits 5-min spacing (429).
+    const maxCapRes = await fetch(`${server.url}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ social: { dailyCap: 288 } }),
+    });
+    expect(maxCapRes.status).toBe(200);
+
+    const firstEncRes = await fetch(`${server.url}/api/organic/social/encounters`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "enc-allowed-288",
+        participantIds: ["bot-a", "bot-b"],
+        lines: [{ botId: "bot-a", text: "First encounter at 288 cap." }],
+      }),
+    });
+    expect(firstEncRes.status).toBe(200);
+    expect(await firstEncRes.json()).toMatchObject({
+      ok: true,
+      dailyBudget: { dailyCap: 288, usedToday: 1, remainingToday: 287 },
+    });
+
+    const tooSoonRes = await fetch(`${server.url}/api/organic/social/encounters`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "enc-too-soon-288",
+        participantIds: ["bot-c", "bot-d"],
+        lines: [{ botId: "bot-c", text: "Too soon after previous encounter." }],
+      }),
+    });
+    expect(tooSoonRes.status).toBe(429);
+    expect(await tooSoonRes.json()).toMatchObject({
+      minIntervalMs: 300_000,
+    });
+
+    // Startup sync: update settings file to dailyCap=7 while socialFile still has 288, restart -> synced to 7.
+    await server.stop();
+    await writeFile(
+      settingsFile,
+      `${JSON.stringify(
+        {
+          providers: { grok: true, orca: false, openbot: false, hermes: false },
+          social: { dailyCap: 7 },
+          hud: { showWorldLog: false, showTownSocial: true },
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+
+    const restarted = await startTrackedServer({
+      mode: "organic",
+      port: 0,
+      cacheDir,
+      sessionsDir,
+      socialFile,
+      settingsFile,
+      pollMs: 5000,
+    });
+    const syncedOverview = await (await fetch(`${restarted.url}/api/organic/social`)).json();
+    expect(syncedOverview).toMatchObject({
+      dailyBudget: { dailyCap: 7, usedToday: 1, remainingToday: 6, capReached: false },
     });
   });
 });

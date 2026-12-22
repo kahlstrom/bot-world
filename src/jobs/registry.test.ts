@@ -199,6 +199,41 @@ describe("parseJobRecord", () => {
     }
   });
 
+  it("accepts optional valid provider slug and rejects invalid provider values without echoing them", () => {
+    const withProvider = parseJobRecord({
+      schema: 1,
+      botName: "QA",
+      provider: "orca",
+      pid: 42,
+      startedAt: 1_700_000_000_000,
+    });
+    expect(withProvider).toEqual({
+      schema: 1,
+      botName: "QA",
+      provider: "orca",
+      pid: 42,
+      startedAt: 1_700_000_000_000,
+    });
+
+    const sentinel = "SECRET_BAD_PROVIDER";
+    for (const badProvider of ["", "   ", sentinel, "-bad", "bad-", "a:b", 42, null]) {
+      let message = "";
+      try {
+        parseJobRecord({
+          schema: 1,
+          botName: "QA",
+          provider: badProvider,
+          pid: 42,
+          startedAt: 1_700_000_000_000,
+        });
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+      expect(message).toMatch(/provider/i);
+      expect(message).not.toContain(sentinel);
+    }
+  });
+
   it("rejects any fields beyond the contract (command, args, text, content)", () => {
     for (const extraField of ["command", "args", "text", "content", "prompt", "extra"]) {
       expect(() =>

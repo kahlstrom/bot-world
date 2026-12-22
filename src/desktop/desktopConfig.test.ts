@@ -63,17 +63,22 @@ describe("chooseDataPaths", () => {
     expect(choice.avatarsFile).toBe(`${expectedDir}/organic-avatars.json`);
     expect(choice.avatarsFile).not.toBe(`${expectedDir}/avatars.json`);
     expect(choice.configFile).toBe(`${expectedDir}/bot-world.config.json`);
+    expect(choice.settingsFile).toBe(`${expectedDir}/bot-world.settings.json`);
     expect(choice.townFile).toBe(`${expectedDir}/organic-town.json`);
     expect(choice.townFile).not.toBe(`${expectedDir}/town.json`);
     expect(choice.personasFile).toBe(`${expectedDir}/organic-personas.json`);
     expect(choice.buildLogFile).toBe(`${expectedDir}/organic-build-log.json`);
     expect(choice.ownershipFile).toBe(`${expectedDir}/organic-ownership.json`);
+    expect(choice.socialFile).toBe(`${expectedDir}/organic-social.json`);
+    expect(choice.socialFile).not.toBe(`${expectedDir}/social.json`);
     expect(choice.localConfigFile).toBe(expectedLocalConfigFile);
     expect(dirname(choice.configFile)).toBe(dirname(choice.avatarsFile));
+    expect(dirname(choice.settingsFile)).toBe(dirname(choice.avatarsFile));
     expect(dirname(choice.townFile)).toBe(dirname(choice.avatarsFile));
     expect(dirname(choice.personasFile)).toBe(dirname(choice.avatarsFile));
     expect(dirname(choice.buildLogFile)).toBe(dirname(choice.avatarsFile));
     expect(dirname(choice.ownershipFile)).toBe(dirname(choice.avatarsFile));
+    expect(dirname(choice.socialFile)).toBe(dirname(choice.avatarsFile));
     expect(choice.usedFallback).toBe(usedFallback);
   };
 
@@ -165,10 +170,12 @@ describe("buildDesktopServerOptions", () => {
       staticDir: "/Applications/Bot World.app/Contents/Resources/app.asar/dist",
       avatarsFile: "/Users/example/Dev/bot-world/data/organic-avatars.json",
       configFile: "/Users/example/Dev/bot-world/data/bot-world.config.json",
+      settingsFile: "/Users/example/Dev/bot-world/data/bot-world.settings.json",
       townFile: "/Users/example/Dev/bot-world/data/organic-town.json",
       personasFile: "/Users/example/Dev/bot-world/data/organic-personas.json",
       buildLogFile: "/Users/example/Dev/bot-world/data/organic-build-log.json",
       ownershipFile: "/Users/example/Dev/bot-world/data/organic-ownership.json",
+      socialFile: "/Users/example/Dev/bot-world/data/organic-social.json",
       localConfigFile: "/Users/example/Dev/bot-world/bot-world.local.json",
     });
   });
@@ -292,6 +299,17 @@ describe("buildDesktopServerOptions", () => {
     ]);
     expect(files).not.toContain("town.json");
     expect(files).not.toContain("avatars.json");
+
+    const patchSettingsRes = await fetch(`${server.url}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ social: { dailyCap: 12 } }),
+    });
+    expect(patchSettingsRes.status).toBe(200);
+
+    const savedSettingsRaw = await readFile(join(dataDir, "bot-world.settings.json"), "utf8");
+    const savedSettings: unknown = JSON.parse(savedSettingsRaw);
+    expect(savedSettings).toMatchObject({ social: { dailyCap: 12 } });
   });
 });
 

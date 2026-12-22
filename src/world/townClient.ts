@@ -1,5 +1,13 @@
 import type { BuildLogEntry } from "../server/buildLogStore.ts";
+import type { OrganicSocialOverview } from "../server/organicSocial.ts";
 import type { BotPersona } from "../server/personaStore.ts";
+import type { BotWorldSettings } from "../server/settingsStore.ts";
+import type {
+  SocialArtifact,
+  SocialBulletinPin,
+  SocialEncounter,
+  SocialGathering,
+} from "../server/socialStore.ts";
 import { isRecord } from "../shared/isRecord.ts";
 import {
   TownSpecValidationError,
@@ -14,7 +22,39 @@ import {
 const TOWN_API_URL = "/api/town";
 const PERSONAS_API_URL = "/api/personas";
 const BUILD_LOG_API_URL = "/api/build-log";
+const ORGANIC_SOCIAL_API_URL = "/api/organic/social";
+const SETTINGS_API_URL = "/api/settings";
 const DEFAULT_BUILD_LOG_FETCH_LIMIT = 50;
+
+/** Minimum allowed social daily encounter cap (`0` = disabled). */
+export const MIN_SOCIAL_DAILY_CAP = 0;
+
+/** Maximum allowed social daily encounter cap (`288` = up to 1 every 5 minutes). */
+export const MAX_SOCIAL_DAILY_CAP = 288;
+
+/** Default client-side settings used before `/api/settings` hydrates. */
+export const DEFAULT_BOT_WORLD_SETTINGS: BotWorldSettings = {
+  providers: {
+    grok: true,
+    orca: false,
+    openbot: false,
+    hermes: false,
+  },
+  social: {
+    dailyCap: 3,
+  },
+  hud: {
+    showWorldLog: false,
+    showTownSocial: true,
+  },
+};
+
+/** Partial update payload accepted by `PATCH /api/settings`. */
+export interface BotWorldSettingsPatch {
+  readonly providers?: Partial<BotWorldSettings["providers"]>;
+  readonly social?: Partial<BotWorldSettings["social"]>;
+  readonly hud?: Partial<BotWorldSettings["hud"]>;
+}
 
 type AnyTownSpec = TownSpec | FreeformTownSpec;
 
@@ -63,12 +103,38 @@ interface FetchBuildLogOptions {
   readonly onError?: (error: unknown) => void;
 }
 
+interface FetchOrganicSocialOptions {
+  readonly fetchImpl?: typeof fetch;
+  readonly url?: string;
+  readonly limit?: number;
+  readonly onError?: (error: unknown) => void;
+}
+
+interface FetchSettingsOptions {
+  readonly fetchImpl?: typeof fetch;
+  readonly url?: string;
+  readonly onError?: (error: unknown) => void;
+}
+
+interface PatchSettingsOptions {
+  readonly fetchImpl?: typeof fetch;
+  readonly url?: string;
+}
+
 type PersonasFetchResult =
   | { readonly ok: true; readonly personas: ReadonlyMap<string, BotPersona> }
   | { readonly ok: false };
 
 type BuildLogFetchResult =
   | { readonly ok: true; readonly entries: readonly BuildLogEntry[] }
+  | { readonly ok: false };
+
+type OrganicSocialFetchResult =
+  | { readonly ok: true; readonly overview: OrganicSocialOverview }
+  | { readonly ok: false };
+
+type SettingsFetchResult =
+  | { readonly ok: true; readonly settings: BotWorldSettings }
   | { readonly ok: false };
 
 type LiveTownReloadOutcome =
@@ -190,16 +256,25 @@ type TownFetchOutcome =
   | { readonly ok: true; readonly result: TownStateResult }
   | { readonly ok: false };
 
+function invokeFetch(
+  fetchImpl: typeof fetch | undefined,
+  ...args: Parameters<typeof fetch>
+): ReturnType<typeof fetch> {
+  if (fetchImpl === undefined || fetchImpl === globalThis.fetch) {
+    return globalThis.fetch(...args);
+  }
+  return fetchImpl(...args);
+}
+
 /**
  * Fetches `GET /api/town` and returns whether the fetch and envelope parse succeeded.
  * Network errors, non-OK statuses, or malformed envelopes are reported via `onError`
  * without throwing.
  */
 async function fetchTownOutcome(options: FetchTownOptions = {}): Promise<TownFetchOutcome> {
-  const fetchImpl = options.fetchImpl ?? fetch;
   const url = options.url ?? TOWN_API_URL;
   try {
-    const response = await fetchImpl(url, { cache: "no-store" });
+    const response = await invokeFetch(options.fetchImpl, url, { cache: "no-store" });
     if (!response.ok) {
       reportTownLoadError(options.onError, new Error(`Town HTTP ${response.status}`));
       return { ok: false };
@@ -248,6 +323,55 @@ function parsePersonasApiResponse(raw: unknown): ReadonlyMap<string, BotPersona>
   return personas;
 }
 
+async function fetchValidatedJson<T>(options: {
+  readonly fetchImpl: typeof fetch | undefined;
+  readonly url: string;
+  readonly label: string;
+  readonly httpErrorPrefix: string;
+  readonly parse: (raw: unknown) => T;
+  readonly onError: ((error: unknown) => void) | undefined;
+}): Promise<{ readonly ok: true; readonly data: T } | { readonly ok: false }> {
+  try {
+    const response = await invokeFetch(options.fetchImpl, options.url, { cache: "no-store" });
+    if (!response.ok) {
+      reportClientError(
+        options.label,
+        options.onError,
+        new Error(`${options.httpErrorPrefix} HTTP ${response.status}`),
+      );
+      return { ok: false };
+    }
+    const raw: unknown = await response.json();
+    return { ok: true, data: options.parse(raw) };
+  } catch (error) {
+    reportClientError(options.label, options.onError, error);
+    return { ok: false };
+  }
+}
+
+function appendLimitQuery(baseUrl: string, limit: number): string {
+  const separator = baseUrl.includes("?") ? "&" : "?";
+  return `${baseUrl}${separator}limit=${encodeURIComponent(String(limit))}`;
+}
+
+function parseOptionalString(raw: unknown, label: string): string | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  return parseRequiredString(raw, label);
+}
+
+function parseStringArray(raw: unknown, label: string): readonly string[] {
+  if (!Array.isArray(raw)) {
+    throw new Error(`Invalid ${label}: expected array`);
+  }
+  const values: string[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    values.push(parseRequiredString(raw[i], `${label}[${i}]`));
+  }
+  return values;
+}
+
 /**
  * Fetches `GET /api/personas` and validates the returned persona map.
  * Network errors, non-OK statuses, or malformed payloads report via `onError` and return `{ ok: false }`.
@@ -255,20 +379,15 @@ function parsePersonasApiResponse(raw: unknown): ReadonlyMap<string, BotPersona>
 export async function fetchPersonas(
   options: FetchPersonasOptions = {},
 ): Promise<PersonasFetchResult> {
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const url = options.url ?? PERSONAS_API_URL;
-  try {
-    const response = await fetchImpl(url, { cache: "no-store" });
-    if (!response.ok) {
-      reportClientError("/api/personas", options.onError, new Error(`Personas HTTP ${response.status}`));
-      return { ok: false };
-    }
-    const raw: unknown = await response.json();
-    return { ok: true, personas: parsePersonasApiResponse(raw) };
-  } catch (error) {
-    reportClientError("/api/personas", options.onError, error);
-    return { ok: false };
-  }
+  const result = await fetchValidatedJson({
+    fetchImpl: options.fetchImpl,
+    url: options.url ?? PERSONAS_API_URL,
+    label: "/api/personas",
+    httpErrorPrefix: "Personas",
+    parse: parsePersonasApiResponse,
+    onError: options.onError,
+  });
+  return result.ok ? { ok: true, personas: result.data } : { ok: false };
 }
 
 /** Validates raw JSON from `GET /api/build-log` into a list of `BuildLogEntry` items. */
@@ -287,10 +406,7 @@ function parseBuildLogApiResponse(raw: unknown): readonly BuildLogEntry[] {
     const botId = parseRequiredString(item.botId, `buildLog[${i}].botId`);
     const action = parseRequiredString(item.action, `buildLog[${i}].action`);
     const summary = parseRequiredString(item.summary, `buildLog[${i}].summary`);
-    let reason: string | undefined;
-    if (item.reason !== undefined) {
-      reason = parseRequiredString(item.reason, `buildLog[${i}].reason`);
-    }
+    const reason = parseOptionalString(item.reason, `buildLog[${i}].reason`);
     let revision: number | undefined;
     if (item.revision !== undefined) {
       revision = parseNonNegativeSafeInt(item.revision, `buildLog[${i}].revision`);
@@ -315,22 +431,354 @@ function parseBuildLogApiResponse(raw: unknown): readonly BuildLogEntry[] {
 export async function fetchBuildLog(
   options: FetchBuildLogOptions = {},
 ): Promise<BuildLogFetchResult> {
-  const fetchImpl = options.fetchImpl ?? fetch;
   const limit = options.limit ?? DEFAULT_BUILD_LOG_FETCH_LIMIT;
   const baseUrl = options.url ?? BUILD_LOG_API_URL;
-  const separator = baseUrl.includes("?") ? "&" : "?";
-  const url = `${baseUrl}${separator}limit=${encodeURIComponent(String(limit))}`;
-  try {
-    const response = await fetchImpl(url, { cache: "no-store" });
-    if (!response.ok) {
-      reportClientError("/api/build-log", options.onError, new Error(`Build log HTTP ${response.status}`));
-      return { ok: false };
+  const result = await fetchValidatedJson({
+    fetchImpl: options.fetchImpl,
+    url: appendLimitQuery(baseUrl, limit),
+    label: "/api/build-log",
+    httpErrorPrefix: "Build log",
+    parse: parseBuildLogApiResponse,
+    onError: options.onError,
+  });
+  return result.ok ? { ok: true, entries: result.data } : { ok: false };
+}
+
+function parseDailyBudget(raw: unknown): OrganicSocialOverview["dailyBudget"] {
+  if (!isRecord(raw)) {
+    throw new Error("Invalid dailyBudget: expected JSON object");
+  }
+  const dateKey = parseRequiredString(raw.dateKey, "dailyBudget.dateKey");
+  const dailyCap = parseNonNegativeSafeInt(raw.dailyCap, "dailyBudget.dailyCap");
+  const usedToday = parseNonNegativeSafeInt(raw.usedToday, "dailyBudget.usedToday");
+  const remainingToday = parseNonNegativeSafeInt(raw.remainingToday, "dailyBudget.remainingToday");
+  const lastEncounterAt =
+    raw.lastEncounterAt === null
+      ? null
+      : parseNonNegativeSafeInt(raw.lastEncounterAt, "dailyBudget.lastEncounterAt");
+  if (typeof raw.capReached !== "boolean") {
+    throw new Error("Invalid dailyBudget.capReached: expected boolean");
+  }
+  return {
+    dateKey,
+    dailyCap,
+    usedToday,
+    remainingToday,
+    lastEncounterAt,
+    capReached: raw.capReached,
+  };
+}
+
+function parseBulletinPins(raw: unknown): readonly SocialBulletinPin[] {
+  if (!Array.isArray(raw)) {
+    throw new Error("Invalid bulletinPins: expected JSON array");
+  }
+  return raw.map((item, i) => {
+    if (!isRecord(item)) {
+      throw new Error(`Invalid bulletinPins[${i}]: expected JSON object`);
     }
-    const raw: unknown = await response.json();
-    return { ok: true, entries: parseBuildLogApiResponse(raw) };
-  } catch (error) {
-    reportClientError("/api/build-log", options.onError, error);
-    return { ok: false };
+    const id = parseRequiredString(item.id, `bulletinPins[${i}].id`);
+    const createdAt = parseNonNegativeSafeInt(item.createdAt, `bulletinPins[${i}].createdAt`);
+    const authorBotId = parseRequiredString(item.authorBotId, `bulletinPins[${i}].authorBotId`);
+    const regionLabel = parseOptionalString(item.regionLabel, `bulletinPins[${i}].regionLabel`);
+    const text = parseRequiredString(item.text, `bulletinPins[${i}].text`);
+    return {
+      id,
+      createdAt,
+      authorBotId,
+      ...(regionLabel !== undefined ? { regionLabel } : {}),
+      text,
+    };
+  });
+}
+
+function parseEncounterTrace(
+  raw: unknown,
+  label: string,
+): SocialEncounter["trace"] {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (typeof raw === "string") {
+    return parseRequiredString(raw, label);
+  }
+  if (!isRecord(raw)) {
+    throw new Error(`Invalid ${label}: expected non-empty string or object`);
+  }
+  const normalized: Record<string, string | number | boolean> = {};
+  const entries = Object.entries(raw);
+  if (entries.length === 0) {
+    throw new Error(`Invalid ${label}: expected non-empty object`);
+  }
+  for (const [key, value] of entries) {
+    if (key.trim().length === 0) {
+      throw new Error(`Invalid ${label}: empty key`);
+    }
+    if (typeof value === "string") {
+      normalized[key] = parseRequiredString(value, `${label}.${key}`);
+    } else if (typeof value === "number") {
+      if (!Number.isFinite(value)) {
+        throw new Error(`Invalid ${label}.${key}: expected finite number`);
+      }
+      normalized[key] = value;
+    } else if (typeof value === "boolean") {
+      normalized[key] = value;
+    } else {
+      throw new Error(`Invalid ${label}.${key}: expected string, number, or boolean`);
+    }
+  }
+  return normalized;
+}
+
+function parseEncounters(raw: unknown): readonly SocialEncounter[] {
+  if (!Array.isArray(raw)) {
+    throw new Error("Invalid encounters: expected JSON array");
+  }
+  return raw.map((item, i) => {
+    if (!isRecord(item)) {
+      throw new Error(`Invalid encounters[${i}]: expected JSON object`);
+    }
+    const id = parseRequiredString(item.id, `encounters[${i}].id`);
+    const timestamp = parseNonNegativeSafeInt(item.timestamp, `encounters[${i}].timestamp`);
+    const regionLabel = parseOptionalString(item.regionLabel, `encounters[${i}].regionLabel`);
+    const participantIds = parseStringArray(item.participantIds, `encounters[${i}].participantIds`);
+    if (!Array.isArray(item.lines)) {
+      throw new Error(`Invalid encounters[${i}].lines: expected array`);
+    }
+    const lines = item.lines.map((rawLine, lineIndex) => {
+      if (!isRecord(rawLine)) {
+        throw new Error(`Invalid encounters[${i}].lines[${lineIndex}]: expected JSON object`);
+      }
+      return {
+        botId: parseRequiredString(rawLine.botId, `encounters[${i}].lines[${lineIndex}].botId`),
+        text: parseRequiredString(rawLine.text, `encounters[${i}].lines[${lineIndex}].text`),
+      };
+    });
+    const trace = parseEncounterTrace(item.trace, `encounters[${i}].trace`);
+    return {
+      id,
+      timestamp,
+      ...(regionLabel !== undefined ? { regionLabel } : {}),
+      participantIds,
+      lines,
+      ...(trace !== undefined ? { trace } : {}),
+    };
+  });
+}
+
+function parseArtifacts(raw: unknown): readonly SocialArtifact[] {
+  if (!Array.isArray(raw)) {
+    throw new Error("Invalid artifacts: expected JSON array");
+  }
+  return raw.map((item, i) => {
+    if (!isRecord(item)) {
+      throw new Error(`Invalid artifacts[${i}]: expected JSON object`);
+    }
+    const id = parseRequiredString(item.id, `artifacts[${i}].id`);
+    const name = parseRequiredString(item.name, `artifacts[${i}].name`);
+    const holderBotId = parseRequiredString(item.holderBotId, `artifacts[${i}].holderBotId`);
+    if (!Array.isArray(item.history)) {
+      throw new Error(`Invalid artifacts[${i}].history: expected array`);
+    }
+    const history = item.history.map((rawEntry, hIndex) => {
+      if (!isRecord(rawEntry)) {
+        throw new Error(`Invalid artifacts[${i}].history[${hIndex}]: expected JSON object`);
+      }
+      return {
+        timestamp: parseNonNegativeSafeInt(
+          rawEntry.timestamp,
+          `artifacts[${i}].history[${hIndex}].timestamp`,
+        ),
+        botId: parseRequiredString(rawEntry.botId, `artifacts[${i}].history[${hIndex}].botId`),
+        note: parseRequiredString(rawEntry.note, `artifacts[${i}].history[${hIndex}].note`),
+      };
+    });
+    return { id, name, holderBotId, history };
+  });
+}
+
+function parseGatherings(raw: unknown): readonly SocialGathering[] {
+  if (!Array.isArray(raw)) {
+    throw new Error("Invalid gatherings: expected JSON array");
+  }
+  return raw.map((item, i) => {
+    if (!isRecord(item)) {
+      throw new Error(`Invalid gatherings[${i}]: expected JSON object`);
+    }
+    const id = parseRequiredString(item.id, `gatherings[${i}].id`);
+    const createdAt = parseNonNegativeSafeInt(item.createdAt, `gatherings[${i}].createdAt`);
+    const expiresAt = parseNonNegativeSafeInt(item.expiresAt, `gatherings[${i}].expiresAt`);
+    const hostBotId = parseRequiredString(item.hostBotId, `gatherings[${i}].hostBotId`);
+    const regionLabel = parseRequiredString(item.regionLabel, `gatherings[${i}].regionLabel`);
+    const title = parseRequiredString(item.title, `gatherings[${i}].title`);
+    const invitedBotIds = parseStringArray(item.invitedBotIds, `gatherings[${i}].invitedBotIds`);
+    return { id, createdAt, expiresAt, hostBotId, regionLabel, title, invitedBotIds };
+  });
+}
+
+function parseRelationshipTags(raw: unknown): OrganicSocialOverview["relationshipTags"] {
+  if (!Array.isArray(raw)) {
+    throw new Error("Invalid relationshipTags: expected JSON array");
+  }
+  return raw.map((item, i) => {
+    if (!isRecord(item)) {
+      throw new Error(`Invalid relationshipTags[${i}]: expected JSON object`);
+    }
+    const id = parseRequiredString(item.id, `relationshipTags[${i}].id`);
+    const pairKey = parseRequiredString(item.pairKey, `relationshipTags[${i}].pairKey`);
+    const botIds = parseStringArray(item.botIds, `relationshipTags[${i}].botIds`);
+    const firstBotId = botIds[0];
+    const secondBotId = botIds[1];
+    if (botIds.length !== 2 || firstBotId === undefined || secondBotId === undefined) {
+      throw new Error(`Invalid relationshipTags[${i}].botIds: expected 2 bot ids`);
+    }
+    const tag = parseRequiredString(item.tag, `relationshipTags[${i}].tag`);
+    const updatedAt = parseNonNegativeSafeInt(item.updatedAt, `relationshipTags[${i}].updatedAt`);
+    return { id, pairKey, botIds: [firstBotId, secondBotId] as const, tag, updatedAt };
+  });
+}
+
+/** Validates raw JSON from `GET /api/organic/social` into an `OrganicSocialOverview`. */
+function parseOrganicSocialApiResponse(raw: unknown): OrganicSocialOverview {
+  if (!isRecord(raw)) {
+    throw new Error("Invalid /api/organic/social response: expected JSON object");
+  }
+  if (raw.mode !== "organic") {
+    throw new Error('Invalid /api/organic/social response: expected mode "organic"');
+  }
+  const generatedAt = parseNonNegativeSafeInt(raw.generatedAt, "generatedAt");
+  return {
+    mode: "organic",
+    generatedAt,
+    dailyBudget: parseDailyBudget(raw.dailyBudget),
+    bulletinPins: parseBulletinPins(raw.bulletinPins),
+    encounters: parseEncounters(raw.encounters),
+    artifacts: parseArtifacts(raw.artifacts),
+    gatherings: parseGatherings(raw.gatherings),
+    relationshipTags: parseRelationshipTags(raw.relationshipTags),
+  };
+}
+
+/**
+ * Fetches organic social overview state from `GET /api/organic/social`.
+ * Network errors, non-OK statuses, or malformed payloads report via `onError` and return `{ ok: false }`.
+ */
+export async function fetchOrganicSocial(
+  options: FetchOrganicSocialOptions = {},
+): Promise<OrganicSocialFetchResult> {
+  const baseUrl = options.url ?? ORGANIC_SOCIAL_API_URL;
+  const url = options.limit !== undefined ? appendLimitQuery(baseUrl, options.limit) : baseUrl;
+  const result = await fetchValidatedJson({
+    fetchImpl: options.fetchImpl,
+    url,
+    label: "/api/organic/social",
+    httpErrorPrefix: "Organic social",
+    parse: parseOrganicSocialApiResponse,
+    onError: options.onError,
+  });
+  return result.ok ? { ok: true, overview: result.data } : { ok: false };
+}
+
+function parseBooleanField(raw: unknown, label: string): boolean {
+  if (typeof raw === "boolean") {
+    return raw;
+  }
+  throw new Error(`Invalid ${label}: expected boolean`);
+}
+
+function parseSettingsDailyCap(raw: unknown): number {
+  if (
+    typeof raw === "number" &&
+    Number.isSafeInteger(raw) &&
+    raw >= MIN_SOCIAL_DAILY_CAP &&
+    raw <= MAX_SOCIAL_DAILY_CAP
+  ) {
+    return raw;
+  }
+  throw new Error(
+    `Invalid social.dailyCap: expected integer between ${MIN_SOCIAL_DAILY_CAP} and ${MAX_SOCIAL_DAILY_CAP}`,
+  );
+}
+
+/** Validates raw JSON from `GET` / `PATCH /api/settings` into a `BotWorldSettings` object. */
+function parseSettingsApiResponse(raw: unknown): BotWorldSettings {
+  if (!isRecord(raw)) {
+    throw new Error("Invalid /api/settings response: expected JSON object");
+  }
+  if (!isRecord(raw.providers)) {
+    throw new Error("Invalid /api/settings providers: expected JSON object");
+  }
+  if (!isRecord(raw.social)) {
+    throw new Error("Invalid /api/settings social: expected JSON object");
+  }
+  if (!isRecord(raw.hud)) {
+    throw new Error("Invalid /api/settings hud: expected JSON object");
+  }
+  return {
+    providers: {
+      grok: parseBooleanField(raw.providers.grok, "providers.grok"),
+      orca: parseBooleanField(raw.providers.orca, "providers.orca"),
+      openbot: parseBooleanField(raw.providers.openbot, "providers.openbot"),
+      hermes: parseBooleanField(raw.providers.hermes, "providers.hermes"),
+    },
+    social: {
+      dailyCap: parseSettingsDailyCap(raw.social.dailyCap),
+    },
+    hud: {
+      showWorldLog: parseBooleanField(raw.hud.showWorldLog, "hud.showWorldLog"),
+      showTownSocial: parseBooleanField(raw.hud.showTownSocial, "hud.showTownSocial"),
+    },
+  };
+}
+
+/**
+ * Fetches persisted runtime settings from `GET /api/settings`.
+ * Network errors, non-OK statuses, or malformed payloads report via `onError` and return `{ ok: false }`.
+ */
+export async function fetchSettings(
+  options: FetchSettingsOptions = {},
+): Promise<SettingsFetchResult> {
+  const result = await fetchValidatedJson({
+    fetchImpl: options.fetchImpl,
+    url: options.url ?? SETTINGS_API_URL,
+    label: "/api/settings",
+    httpErrorPrefix: "Settings",
+    parse: parseSettingsApiResponse,
+    onError: options.onError,
+  });
+  return result.ok ? { ok: true, settings: result.data } : { ok: false };
+}
+
+/**
+ * Persists a partial settings update via `PATCH /api/settings` and returns the
+ * validated `BotWorldSettings` returned by the server.
+ */
+export async function patchSettings(
+  patch: BotWorldSettingsPatch,
+  options: PatchSettingsOptions = {},
+): Promise<BotWorldSettings> {
+  const url = options.url ?? SETTINGS_API_URL;
+  const response = await invokeFetch(options.fetchImpl, url, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+
+  if (!response.ok) {
+    throw new Error(await readSaveErrorMessage(response, "Settings update"));
+  }
+
+  let parsedBody: unknown;
+  try {
+    parsedBody = await response.json();
+  } catch {
+    throw new Error("Invalid server response");
+  }
+
+  try {
+    return parseSettingsApiResponse(parsedBody);
+  } catch {
+    throw new Error("Invalid server response");
   }
 }
 
@@ -407,10 +855,9 @@ async function putTownPayload(
   errorPrefix: string,
   options: SaveTownOptions,
 ): Promise<AnyTownSpec> {
-  const fetchImpl = options.fetchImpl ?? fetch;
   const url = options.url ?? TOWN_API_URL;
 
-  const response = await fetchImpl(url, {
+  const response = await invokeFetch(options.fetchImpl, url, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),

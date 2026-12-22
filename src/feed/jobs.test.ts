@@ -674,4 +674,57 @@ describe("readLiveJobs", () => {
 
     expect(result).toEqual(new Map([["agent-custom-42", t1]]));
   });
+
+  it("scopes unique display-name matches to providerId while matching explicit botIds directly", async () => {
+    const jobsDir = await makeTempDir();
+    const grokRoster = [makeRosterBot("grok-qa-uuid", "QA")];
+    const orcaRoster = [makeRosterBot("orca:qa-1", "QA")];
+    const tDefault = NOW - 1 * MIN;
+    const tOrcaName = NOW - 2 * MIN;
+    const tDirectId = NOW - 3 * MIN;
+
+    // No provider field -> defaults to "grok" for display-name matching
+    await writeFile(
+      join(jobsDir, "default-provider.json"),
+      JSON.stringify({ schema: 1, botName: "QA", pid: 9101, startedAt: tDefault }),
+      "utf8",
+    );
+    // Explicit provider: "orca" -> matches Orca's QA by name, not Grok's QA
+    await writeFile(
+      join(jobsDir, "orca-name.json"),
+      JSON.stringify({
+        schema: 1,
+        botName: "QA",
+        provider: "orca",
+        pid: 9102,
+        startedAt: tOrcaName,
+      }),
+      "utf8",
+    );
+    // Explicit botId matches directly regardless of provider field
+    await writeFile(
+      join(jobsDir, "direct-id.json"),
+      JSON.stringify({
+        schema: 1,
+        botId: "orca:qa-1",
+        pid: 9103,
+        startedAt: tDirectId,
+      }),
+      "utf8",
+    );
+
+    const grokJobs = await readLiveJobs(jobsDir, grokRoster, EMPTY_PRIVACY, {
+      now: NOW,
+      killPid: () => undefined,
+      providerId: "grok",
+    });
+    expect(grokJobs).toEqual(new Map([["grok-qa-uuid", tDefault]]));
+
+    const orcaJobs = await readLiveJobs(jobsDir, orcaRoster, EMPTY_PRIVACY, {
+      now: NOW,
+      killPid: () => undefined,
+      providerId: "orca",
+    });
+    expect(orcaJobs).toEqual(new Map([["orca:qa-1", tDirectId]]));
+  });
 });
