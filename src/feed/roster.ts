@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { isRecord } from "../shared/isRecord.ts";
 import {
   describeNonSensitiveValue,
@@ -7,15 +6,17 @@ import {
   parseNullableTimestampMs,
   parseRequiredString,
 } from "./parse.ts";
-import { DEFAULT_PERSISTENCE_DIR, findSlices, pickNewestSlice } from "./persistence.ts";
-import type { FeedSliceCache, RosterBot } from "./types.ts";
+import {
+  accountSliceKey,
+  DEFAULT_PERSISTENCE_DIR,
+  findActiveAccountSlices,
+  pickNewestSlice,
+  readSlicePayload,
+} from "./persistence.ts";
+import type { FeedSliceCache, PrivacyPolicy, RosterBot } from "./types.ts";
 
-const ROSTER_SLICE_SUFFIX = ".roster.last-roster";
+const ROSTER_SLICE_SUBKEY = "roster.last-roster";
 const EXPECTED_SCHEMA_VERSION = 4;
-
-function isRosterSliceKey(key: string): boolean {
-  return key.endsWith(ROSTER_SLICE_SUFFIX) && key.length > ROSTER_SLICE_SUFFIX.length;
-}
 
 function parseAvatarVersion(
   value: unknown,
@@ -87,17 +88,29 @@ function parseRosterRow(
 }
 
 /**
- * Reads the newest `*.roster.last-roster` slice from the Grok Bot persistence
- * directory and returns only safe metadata for live non-group bots.
+ * Reads the active account's `roster.last-roster` slice (`.blob` or `.kblob`)
+ * from the Grok Bot persistence directory and returns only safe metadata for
+ * live non-group bots. Never falls back to another account's roster.
  */
 export async function readRoster(
   dir: string = DEFAULT_PERSISTENCE_DIR,
   cache?: FeedSliceCache,
+  privacy?: PrivacyPolicy,
 ): Promise<RosterBot[]> {
-  const slices = await findSlices(dir, isRosterSliceKey);
+  const { activeAccount, slices } = await findActiveAccountSlices(
+    dir,
+    (key, active) => active !== null && key === accountSliceKey(active, ROSTER_SLICE_SUBKEY),
+    { cache, privacy },
+  );
   const [firstSlice, ...restSlices] = slices;
   if (firstSlice === undefined) {
-    throw new Error(`No roster slice (*${ROSTER_SLICE_SUFFIX}) found in ${dir}`);
+    cache?.roster.clear();
+    if (activeAccount === null) {
+      throw new Error(`No roster slice (*.${ROSTER_SLICE_SUBKEY}) found in ${dir}`);
+    }
+    throw new Error(
+      `No roster slice (${accountSliceKey(activeAccount, ROSTER_SLICE_SUBKEY)}) found for active account ${activeAccount} in ${dir}`,
+    );
   }
 
   const newest = pickNewestSlice([firstSlice, ...restSlices]);
@@ -106,7 +119,7 @@ export async function readRoster(
     return [...cached.value];
   }
 
-  const rawText = await readFile(newest.filePath, "utf8");
+  const rawText = await readSlicePayload(newest);
   const parsed = parseJsonObject(rawText, `roster slice (${newest.key})`);
 
   if (parsed.schemaVersion !== EXPECTED_SCHEMA_VERSION) {

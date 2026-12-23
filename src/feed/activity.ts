@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { isRecord } from "../shared/isRecord.ts";
 import {
   describeNonSensitiveValue,
@@ -8,9 +7,12 @@ import {
   parseRequiredString,
 } from "./parse.ts";
 import {
-  findSlices,
+  extractReplicaBotId,
+  findActiveAccountSlices,
   isErrnoWithCode,
   pickNewestSlice,
+  readSlicePayload,
+  replicaSliceKey,
 } from "./persistence.ts";
 import type {
   ActivityByBot,
@@ -22,17 +24,7 @@ import type {
   SliceFile,
 } from "./types.ts";
 
-const TRANSCRIPT_REPLICA_MARKER = ".transcript.replicas.";
 const EXPECTED_SCHEMA_VERSION = 1;
-
-function extractReplicaBotId(key: string): string | null {
-  const markerIndex = key.lastIndexOf(TRANSCRIPT_REPLICA_MARKER);
-  if (markerIndex <= 0) {
-    return null;
-  }
-  const botId = key.slice(markerIndex + TRANSCRIPT_REPLICA_MARKER.length);
-  return botId.length > 0 ? botId : null;
-}
 
 function parseAgentRef(value: unknown, context: string): AgentRef | null {
   if (value === undefined || value === null) {
@@ -124,9 +116,11 @@ function parseActivityEntry(
 }
 
 /**
- * Reads `...transcript.replicas.<id>` slices for the requested `botIds` and
- * returns only safe metadata per entry (no message text, content, or payloads).
- * Always skips any bot id in `privacy.rosterOnly` without opening or stating its file.
+ * Reads the active account's `...transcript.replicas.<id>` slices (`.blob` or
+ * `.kblob`) for the requested `botIds` and returns only safe metadata per entry
+ * (no message text, content, or payloads). Always skips any bot id in
+ * `privacy.rosterOnly` without reading its replica payload (known roster-only
+ * replicas are only `stat`ed for active-account mtime selection and never opened).
  */
 export async function readActivity(
   dir: string,
@@ -146,10 +140,22 @@ export async function readActivity(
     return {};
   }
 
-  const slices = await findSlices(dir, (key) => {
-    const botId = extractReplicaBotId(key);
-    return botId !== null && !rosterOnly.has(botId) && allowedIds.has(botId);
-  });
+  const { slices } = await findActiveAccountSlices(
+    dir,
+    (key, activeAccount) => {
+      if (activeAccount === null) {
+        return false;
+      }
+      const botId = extractReplicaBotId(key);
+      return (
+        botId !== null &&
+        !rosterOnly.has(botId) &&
+        allowedIds.has(botId) &&
+        key === replicaSliceKey(activeAccount, botId)
+      );
+    },
+    { cache, privacy },
+  );
 
   const slicesByBot = new Map<string, [SliceFile, ...SliceFile[]]>();
   for (const slice of slices) {
@@ -178,7 +184,7 @@ export async function readActivity(
 
     let rawText: string;
     try {
-      rawText = await readFile(newest.filePath, "utf8");
+      rawText = await readSlicePayload(newest);
     } catch (error) {
       if (isErrnoWithCode(error, "ENOENT")) {
         continue;

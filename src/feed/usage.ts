@@ -1,23 +1,32 @@
-import { readFile } from "node:fs/promises";
 import { isRecord } from "../shared/isRecord.ts";
-import { DEFAULT_PERSISTENCE_DIR, findSlices, pickNewestSlice } from "./persistence.ts";
+import {
+  accountSliceKey,
+  DEFAULT_PERSISTENCE_DIR,
+  findActiveAccountSlices,
+  pickNewestSlice,
+  readSlicePayload,
+} from "./persistence.ts";
 import type {
   CachedWeeklyUsageEntry,
   FeedSliceCache,
+  PrivacyPolicy,
+  SliceFile,
   WeeklyUsageReading,
 } from "./types.ts";
 
 const WEEKLY_USAGE_SLICE_NAME = "weekly-usage.cache";
-const WEEKLY_USAGE_SLICE_SUFFIX = ".weekly-usage.cache";
 const SUPPORTED_SCHEMA_VERSIONS: ReadonlySet<number> = new Set([1, 2, 3]);
 const DEFAULT_USAGE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const CACHE_PERCENT_SCALE = 100;
 
-function isWeeklyUsageSliceKey(key: string): boolean {
-  return (
-    key === WEEKLY_USAGE_SLICE_NAME ||
-    (key.endsWith(WEEKLY_USAGE_SLICE_SUFFIX) && key.length > WEEKLY_USAGE_SLICE_SUFFIX.length)
-  );
+function isWeeklyUsageSliceKeyForAccount(
+  key: string,
+  activeAccount: string | null,
+): boolean {
+  if (activeAccount !== null) {
+    return key === accountSliceKey(activeAccount, WEEKLY_USAGE_SLICE_NAME);
+  }
+  return key === WEEKLY_USAGE_SLICE_NAME;
 }
 
 type ParseOptionalNumberResult =
@@ -151,9 +160,11 @@ function resolveFreshUsage(
 }
 
 /**
- * Reads the newest `weekly-usage.cache` slice from Grok Bot's persistence directory
- * and extracts only `percentUsed` (converted from the cache's 0-100 percent scale
- * to a 0-1 fraction) and `nextResetMs`. All other usage fields are ignored.
+ * Reads the active account's `weekly-usage.cache` slice (`.blob` or `.kblob`)
+ * from Grok Bot's persistence directory (falling back to a bare `weekly-usage.cache`
+ * key only when no account-scoped slices exist) and extracts only `percentUsed`
+ * (converted from the cache's 0-100 percent scale to a 0-1 fraction) and
+ * `nextResetMs`. All other usage fields are ignored.
  *
  * Returns `null` (never throws) when the directory or slice is missing, unreadable,
  * unparsable, uses an unsupported schema, or is stale (`expiresAtMs` in the past).
@@ -163,14 +174,20 @@ export async function readWeeklyUsage(
   now: number = Date.now(),
   cache?: FeedSliceCache,
   maxAgeMs: number = DEFAULT_USAGE_MAX_AGE_MS,
+  privacy?: PrivacyPolicy,
 ): Promise<WeeklyUsageReading | null> {
   if (!Number.isFinite(now)) {
     return null;
   }
 
-  let slices;
+  let slices: SliceFile[];
   try {
-    slices = await findSlices(dir, isWeeklyUsageSliceKey);
+    const discovered = await findActiveAccountSlices(dir, isWeeklyUsageSliceKeyForAccount, {
+      cache,
+      privacy,
+      includeNonAccount: (key) => key === WEEKLY_USAGE_SLICE_NAME,
+    });
+    slices = discovered.slices;
   } catch {
     cache?.usage.clear();
     return null;
@@ -190,7 +207,7 @@ export async function readWeeklyUsage(
 
   let rawText: string;
   try {
-    rawText = await readFile(newest.filePath, "utf8");
+    rawText = await readSlicePayload(newest);
   } catch {
     return null;
   }

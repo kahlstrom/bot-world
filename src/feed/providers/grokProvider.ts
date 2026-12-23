@@ -48,20 +48,17 @@ interface GrokProviderOptions {
 const EMPTY_PRIVACY: PrivacyPolicy = { rosterOnly: new Set() };
 const EMPTY_ROLES: StateRoles = { reviewer: new Set() };
 
-function buildNativePolicySet(
+function normalizeNativeIds(
   providerId: string,
-  roster: readonly RosterBot[],
   configuredIds: ReadonlySet<string>,
 ): ReadonlySet<string> {
   if (providerId === GROK_PROVIDER_ID || configuredIds.size === 0) {
     return configuredIds;
   }
+  const prefix = `${providerId}:`;
   const nativeIds = new Set<string>();
-  for (const bot of roster) {
-    const formattedId = formatProviderBotId(providerId, bot.id);
-    if (configuredIds.has(bot.id) || configuredIds.has(formattedId)) {
-      nativeIds.add(bot.id);
-    }
+  for (const entry of configuredIds) {
+    nativeIds.add(entry.startsWith(prefix) ? entry.slice(prefix.length) : entry);
   }
   return nativeIds;
 }
@@ -124,7 +121,20 @@ export function createGrokProvider(options: GrokProviderOptions = {}): FeedProvi
   const sessionsDir = options.sessionsDir ?? DEFAULT_SESSIONS_DIR;
   const jobsDir = options.jobsDir ?? resolveJobsDir();
   const configuredPrivacy = options.privacy ?? EMPTY_PRIVACY;
+  const nativeRosterOnly = normalizeNativeIds(id, configuredPrivacy.rosterOnly);
+  const nativePrivacy: PrivacyPolicy = { rosterOnly: nativeRosterOnly };
   const configuredRoles = options.roles ?? EMPTY_ROLES;
+  const nativeRoles: StateRoles = {
+    reviewer: normalizeNativeIds(id, configuredRoles.reviewer),
+  };
+  const jobsPrivacy: PrivacyPolicy =
+    id === GROK_PROVIDER_ID
+      ? nativePrivacy
+      : {
+          rosterOnly: new Set(
+            Array.from(nativeRosterOnly, (nativeId) => formatProviderBotId(id, nativeId)),
+          ),
+        };
   const thresholds = options.thresholds ?? DEFAULT_STATE_THRESHOLDS;
   const heartbeatMaxAgeMs = options.heartbeatMaxAgeMs ?? DEFAULT_HEARTBEAT_MAX_AGE_MS;
 
@@ -149,11 +159,6 @@ export function createGrokProvider(options: GrokProviderOptions = {}): FeedProvi
       id === GROK_PROVIDER_ID
         ? nativeIds
         : nativeIds.map((nativeId) => formatProviderBotId(id, nativeId));
-    const nativeRosterOnly = buildNativePolicySet(id, roster, configuredPrivacy.rosterOnly);
-    const nativePrivacy: PrivacyPolicy = { rosterOnly: nativeRosterOnly };
-    const nativeRoles: StateRoles = {
-      reviewer: buildNativePolicySet(id, roster, configuredRoles.reviewer),
-    };
 
     const presentRoomTypes =
       options.resolvePresentRoomTypes !== undefined
@@ -167,18 +172,12 @@ export function createGrokProvider(options: GrokProviderOptions = {}): FeedProvi
       id === GROK_PROVIDER_ID
         ? roster
         : roster.map((bot) => ({ ...bot, id: formatProviderBotId(id, bot.id) }));
-    const jobsPrivacy: PrivacyPolicy =
-      id === GROK_PROVIDER_ID
-        ? nativePrivacy
-        : {
-            rosterOnly: new Set(
-              Array.from(nativeRosterOnly, (nativeId) => formatProviderBotId(id, nativeId)),
-            ),
-          };
 
     const [activity, usage, rawLiveJobs] = await Promise.all([
       readActivity(cacheDir, nativeIds, sliceCache, nativePrivacy),
-      shouldReadUsage ? readWeeklyUsage(cacheDir, now, sliceCache) : Promise.resolve(null),
+      shouldReadUsage
+        ? readWeeklyUsage(cacheDir, now, sliceCache, undefined, nativePrivacy)
+        : Promise.resolve(null),
       readLiveJobs(jobsDir, jobsRoster, jobsPrivacy, {
         now,
         providerId: id,
@@ -260,7 +259,7 @@ export function createGrokProvider(options: GrokProviderOptions = {}): FeedProvi
     updatedAt: number | null,
     isGood: boolean,
   ): Promise<void> => {
-    const roster = await readRoster(cacheDir, sliceCache);
+    const roster = await readRoster(cacheDir, sliceCache, nativePrivacy);
     const { bots, packages, usage } = await readWorldData(roster, now);
     lastBots = bots;
     lastPackages = packages;

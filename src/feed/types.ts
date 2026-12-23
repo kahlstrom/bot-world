@@ -1,8 +1,11 @@
-/** A decoded `.blob` entry inside Grok Bot's `sand-client-persistence` cache. */
+type SliceFormat = "blob" | "kblob";
+
+/** A decoded `.blob` or `.kblob` entry inside Grok Bot's `sand-client-persistence` cache. */
 export interface SliceFile {
   readonly fileName: string;
   readonly filePath: string;
   readonly key: string;
+  readonly format: SliceFormat;
   readonly mtimeNs: bigint;
 }
 
@@ -97,17 +100,24 @@ export type CachedWeeklyUsageEntry =
       readonly expiresAtMs: number | null;
     };
 
-/** Cached parsed metadata for a single `.blob` slice keyed by its mtime. */
+/** Internal cached header-key result for a `.kblob` slice. */
+export type CachedKblobKeyEntry =
+  | { readonly status: "key"; readonly key: string }
+  | { readonly status: "skipped"; readonly key: string }
+  | { readonly status: "invalid" };
+
+/** Cached parsed metadata for a single slice keyed by its mtime. */
 interface CachedSliceValue<T> {
   readonly mtimeNs: bigint;
   readonly value: T;
 }
 
-/** Per-server cache of parsed roster, activity, and usage slices keyed by file path and mtimeNs. */
+/** Per-server cache of parsed roster, activity, usage, and `.kblob` header keys keyed by file path and mtimeNs. */
 export interface FeedSliceCache {
   readonly roster: Map<string, CachedSliceValue<readonly RosterBot[]>>;
   readonly activity: Map<string, CachedSliceValue<readonly ActivityEntry[]>>;
   readonly usage: Map<string, CachedSliceValue<CachedWeeklyUsageEntry>>;
+  readonly kblobKeys: Map<string, CachedSliceValue<CachedKblobKeyEntry>>;
 }
 
 /** Result of checking Grok Bot's app session heartbeat files. */

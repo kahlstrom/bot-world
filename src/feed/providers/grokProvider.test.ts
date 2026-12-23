@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   createTempDirTracker,
   findLeakedText,
+  writeKblobSlice,
   writeSlice,
 } from "../../../test/support/feedFixtures.ts";
 import { writeJobRecord } from "../../jobs/registry.ts";
@@ -34,6 +35,41 @@ async function writeHeartbeat(sessionsDir: string, heartbeatAtMs: number): Promi
   const filePath = join(sessionsDir, "session-1.running.json");
   await writeFile(filePath, JSON.stringify({ heartbeatAtMs }), "utf8");
   return filePath;
+}
+
+function makeReviewerHandoffReplica(reviewerBotId: string, secretText: string): unknown {
+  return {
+    schemaVersion: 1,
+    value: {
+      entries: [
+        {
+          kind: "message",
+          role: "user",
+          timestampMs: NOW - 2 * MIN,
+          fromAgent: { id: reviewerBotId, name: "QA" },
+          text: secretText,
+        },
+      ],
+    },
+  };
+}
+
+async function expectStaleNoRosterPoll(
+  cacheDir: string,
+  errorPattern: RegExp,
+): Promise<void> {
+  const sessionsDir = await makeTempDir();
+  const jobsDir = await makeTempDir();
+  await writeHeartbeat(sessionsDir, NOW - 1_000);
+
+  const provider = createGrokProvider({ cacheDir, sessionsDir, jobsDir });
+  const result = await provider.poll(NOW);
+  expect(result.health.ok).toBe(false);
+  expect(result.health.stale).toBe(true);
+  expect(result.health.error).toMatch(errorPattern);
+  expect(result.health.lastUpdatedAt).toBeNull();
+  expect(result.bots).toEqual([]);
+  expect(result.rosterLoaded).toBe(false);
 }
 
 describe("createGrokProvider", () => {
@@ -82,20 +118,7 @@ describe("createGrokProvider", () => {
     await writeSlice(
       cacheDir,
       "sand.client.slice.account.acct-1.transcript.replicas.bot-collab",
-      {
-        schemaVersion: 1,
-        value: {
-          entries: [
-            {
-              kind: "message",
-              role: "user",
-              timestampMs: NOW - 2 * MIN,
-              fromAgent: { id: reviewerBotId, name: "QA" },
-              text: secretSentinel,
-            },
-          ],
-        },
-      },
+      makeReviewerHandoffReplica(reviewerBotId, secretSentinel),
     );
 
     const privateFile = await writeSlice(
@@ -258,23 +281,7 @@ describe("createGrokProvider", () => {
 
   it("returns an unhealthy result without throwing when the roster cache is missing", async () => {
     const emptyCacheDir = await makeTempDir();
-    const sessionsDir = await makeTempDir();
-    const jobsDir = await makeTempDir();
-    await writeHeartbeat(sessionsDir, NOW - 1_000);
-
-    const provider = createGrokProvider({
-      cacheDir: emptyCacheDir,
-      sessionsDir,
-      jobsDir,
-    });
-
-    const result = await provider.poll(NOW);
-    expect(result.health.ok).toBe(false);
-    expect(result.health.stale).toBe(true);
-    expect(result.health.error).toMatch(/No roster slice/i);
-    expect(result.health.lastUpdatedAt).toBeNull();
-    expect(result.bots).toEqual([]);
-    expect(result.rosterLoaded).toBe(false);
+    await expectStaleNoRosterPoll(emptyCacheDir, /No roster slice/i);
   });
 
   it("prefixes bot ids when configured with a non-default provider id", async () => {
@@ -315,5 +322,264 @@ describe("createGrokProvider", () => {
       provider: "grok-work",
       providerLabel: "Grok Work",
     });
+  });
+
+  it("follows the active account across .kblob slices, ignores a stale other-account .blob roster, and protects roster-only .kblob replicas", async () => {
+    const cacheDir = await makeTempDir();
+    const sessionsDir = await makeTempDir();
+    const jobsDir = await makeTempDir();
+    const privateBotId = "bot-private-kblob";
+    const secretSentinel = "SECRET_KBLOB_PROVIDER_SENTINEL";
+    await writeHeartbeat(sessionsDir, NOW - 2_000);
+
+    // Stale account's .blob roster and usage must be ignored.
+    await writeSlice(
+      cacheDir,
+      "sand.client.slice.account.acct-stale.roster.last-roster",
+      {
+        schemaVersion: 4,
+        value: {
+          rows: [{ id: "stale-bot", name: "StaleBot", lastActivityAt: NOW - MIN }],
+        },
+      },
+      1_700_000_100,
+    );
+    await writeSlice(
+      cacheDir,
+      "sand.client.slice.account.acct-stale.weekly-usage.cache",
+      {
+        schemaVersion: 3,
+        value: {
+          expiresAtMs: NOW + 60 * MIN,
+          reading: { usage: { percentUsed: 12, nextResetMs: NOW + 60 * MIN } },
+        },
+      },
+      1_700_000_150,
+    );
+
+    // Active account uses .kblob roster, activity, and usage.
+    await writeKblobSlice(
+      cacheDir,
+      "sand.client.slice.account.acct-active.roster.last-roster",
+      {
+        schemaVersion: 4,
+        value: {
+          rows: [
+            { id: "active-bot", name: "ActiveBot", lastActivityAt: NOW - MIN },
+            {
+              id: privateBotId,
+              name: "PrivateBot",
+              lastActivityAt: NOW - MIN,
+              awaitingUserResponse: true,
+            },
+          ],
+        },
+      },
+      1_700_000_500,
+    );
+    await writeKblobSlice(
+      cacheDir,
+      "sand.client.slice.account.acct-active.transcript.replicas.active-bot",
+      {
+        schemaVersion: 1,
+        value: {
+          entries: [
+            {
+              kind: "message",
+              role: "user",
+              timestampMs: NOW - 2 * MIN,
+              text: secretSentinel,
+            },
+          ],
+        },
+      },
+      1_700_000_510,
+    );
+    await writeKblobSlice(
+      cacheDir,
+      "sand.client.slice.account.acct-active.weekly-usage.cache",
+      {
+        schemaVersion: 3,
+        value: {
+          expiresAtMs: NOW + 60 * MIN,
+          reading: { usage: { percentUsed: 55, nextResetMs: NOW + 60 * MIN } },
+        },
+      },
+      1_700_000_520,
+    );
+    const privateKblob = await writeKblobSlice(
+      cacheDir,
+      `sand.client.slice.account.acct-active.transcript.replicas.${privateBotId}`,
+      `{invalid-private ${secretSentinel}`,
+      1_700_000_530,
+    );
+    await chmod(privateKblob, 0o000);
+
+    try {
+      const provider = createGrokProvider({
+        cacheDir,
+        sessionsDir,
+        jobsDir,
+        privacy: { rosterOnly: new Set([privateBotId]) },
+      });
+
+      const result = await provider.poll(NOW);
+      expect(result.health.ok).toBe(true);
+      expect(result.health.stale).toBe(false);
+      expect(result.bots.map((b) => b.id).sort()).toEqual(["active-bot", privateBotId]);
+      expect(result.bots.find((b) => b.id === "active-bot")?.state).toBe("working");
+      expect(result.bots.find((b) => b.id === privateBotId)).toMatchObject({
+        state: "idle",
+        rosterOnly: true,
+        peers: [],
+        activity: null,
+      });
+      expect(result.usage).toEqual({
+        percentUsed: 0.55,
+        nextResetMs: NOW + 60 * MIN,
+      });
+      expect(findLeakedText(result, FORBIDDEN_KEYS, secretSentinel)).toEqual([]);
+    } finally {
+      await chmod(privateKblob, 0o600);
+    }
+  });
+
+  it("returns a stale error instead of falling back to another account when the active account lacks a roster", async () => {
+    const cacheDir = await makeTempDir();
+
+    await writeSlice(
+      cacheDir,
+      "sand.client.slice.account.acct-stale.roster.last-roster",
+      {
+        schemaVersion: 4,
+        value: { rows: [{ id: "stale-bot", name: "StaleBot", lastActivityAt: NOW - MIN }] },
+      },
+      1_700_000_100,
+    );
+    await writeKblobSlice(
+      cacheDir,
+      "sand.client.slice.account.acct-active.transcript.replicas.bot-1",
+      { schemaVersion: 1, value: { entries: [] } },
+      1_700_000_900,
+    );
+
+    await expectStaleNoRosterPoll(cacheDir, /No roster slice.*acct-active/i);
+  });
+
+  it("reports stale with EACCES instead of falling back to an older account when the newest active .kblob is unreadable", async () => {
+    const cacheDir = await makeTempDir();
+
+    await writeSlice(
+      cacheDir,
+      "sand.client.slice.account.acct-old.roster.last-roster",
+      {
+        schemaVersion: 4,
+        value: { rows: [{ id: "old-bot", name: "OldBot", lastActivityAt: NOW - MIN }] },
+      },
+      1_700_000_100,
+    );
+    const unreadableActiveKblob = await writeKblobSlice(
+      cacheDir,
+      "sand.client.slice.account.acct-active.roster.last-roster",
+      {
+        schemaVersion: 4,
+        value: { rows: [{ id: "active-bot", name: "ActiveBot", lastActivityAt: NOW - MIN }] },
+      },
+      1_700_000_900,
+    );
+    await chmod(unreadableActiveKblob, 0o000);
+
+    try {
+      await expectStaleNoRosterPoll(cacheDir, /EACCES|permission denied/i);
+    } finally {
+      await chmod(unreadableActiveKblob, 0o600);
+    }
+  });
+
+  it("lets a roster-only bot's newest replica mtime win the active-account vote without opening its file, and normalizes prefixed privacy/roles", async () => {
+    const cacheDir = await makeTempDir();
+    const sessionsDir = await makeTempDir();
+    const jobsDir = await makeTempDir();
+    const privateBotId = "bot-notebook";
+    const reviewerBotId = "bot-qa";
+    const secretSentinel = "SECRET_PREF_PRIVACY_SENTINEL";
+    await writeHeartbeat(sessionsDir, NOW - 1_000);
+
+    await writeSlice(
+      cacheDir,
+      "sand.client.slice.account.acct-old.roster.last-roster",
+      {
+        schemaVersion: 4,
+        value: { rows: [{ id: "old-bot", name: "OldBot", lastActivityAt: NOW - MIN }] },
+      },
+      1_700_000_500,
+    );
+    await writeSlice(
+      cacheDir,
+      "sand.client.slice.account.acct-active.roster.last-roster",
+      {
+        schemaVersion: 4,
+        value: {
+          rows: [
+            { id: "active-bot", name: "ActiveBot", lastActivityAt: NOW - MIN },
+            { id: reviewerBotId, name: "QA", lastActivityAt: NOW - MIN },
+            {
+              id: privateBotId,
+              name: "PrivateNotebook",
+              lastActivityAt: NOW - MIN,
+              awaitingUserResponse: true,
+            },
+          ],
+        },
+      },
+      1_700_000_100,
+    );
+    await writeKblobSlice(
+      cacheDir,
+      "sand.client.slice.account.acct-active.transcript.replicas.active-bot",
+      makeReviewerHandoffReplica(reviewerBotId, secretSentinel),
+      1_700_000_150,
+    );
+    // Roster-only replica has the newest mtime overall and is chmod 0o000.
+    const privateKblob = await writeKblobSlice(
+      cacheDir,
+      `sand.client.slice.account.acct-active.transcript.replicas.${privateBotId}`,
+      `{unreadable ${secretSentinel}`,
+      1_700_000_900,
+    );
+    await chmod(privateKblob, 0o000);
+
+    try {
+      const provider = createGrokProvider({
+        id: "grok-work",
+        label: "Grok Work",
+        cacheDir,
+        sessionsDir,
+        jobsDir,
+        privacy: { rosterOnly: new Set([`grok-work:${privateBotId}`]) },
+        roles: { reviewer: new Set([`grok-work:${reviewerBotId}`]) },
+      });
+
+      const result = await provider.poll(NOW);
+      expect(result.health.ok).toBe(true);
+      expect(result.bots.map((b) => b.id).sort()).toEqual([
+        "grok-work:active-bot",
+        `grok-work:${privateBotId}`,
+        `grok-work:${reviewerBotId}`,
+      ]);
+      expect(result.bots.find((b) => b.id === "grok-work:active-bot")).toMatchObject({
+        state: "collaborating",
+        activity: "review-desk",
+      });
+      expect(result.bots.find((b) => b.id === `grok-work:${privateBotId}`)).toMatchObject({
+        state: "idle",
+        rosterOnly: true,
+        peers: [],
+        activity: null,
+      });
+      expect(findLeakedText(result, FORBIDDEN_KEYS, secretSentinel)).toEqual([]);
+    } finally {
+      await chmod(privateKblob, 0o600);
+    }
   });
 });

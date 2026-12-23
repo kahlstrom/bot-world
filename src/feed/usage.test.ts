@@ -1,9 +1,10 @@
-import { chmod } from "node:fs/promises";
+import { chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createTempDirTracker,
   findLeakedText,
+  writeKblobSlice,
   writeSlice,
 } from "../../test/support/feedFixtures.ts";
 import {
@@ -80,10 +81,11 @@ describe("readWeeklyUsage", () => {
     expect(Object.keys(result ?? {}).sort()).toEqual(["nextResetMs", "percentUsed"]);
   });
 
-  it("supports bare weekly-usage.cache keys, ignores onDemand, and picks the newest slice", async () => {
+  it("reads only the active account's weekly-usage.cache slice and supports bare keys when no account slices exist", async () => {
     const dir = await makeTempDir();
     const now = 1_760_000_000_000;
 
+    // With no account-scoped slices present, bare weekly-usage.cache is read.
     await writeSlice(
       dir,
       "weekly-usage.cache",
@@ -98,7 +100,30 @@ describe("readWeeklyUsage", () => {
           },
         },
       },
-      1_700_000_100,
+      1_700_000_400,
+    );
+    await expect(readWeeklyUsage(dir, now)).resolves.toEqual({
+      percentUsed: 0.25,
+      nextResetMs: now + 100_000,
+    });
+
+    // Once account-scoped slices exist, only the active account's usage slice is read,
+    // even when another account or the bare key has a newer mtime.
+    await writeSlice(
+      dir,
+      "sand.client.slice.account.acct-001.weekly-usage.cache",
+      {
+        schemaVersion: 1,
+        value: {
+          reading: {
+            usage: {
+              percentUsed: 91,
+              nextResetMs: now + 50_000,
+            },
+          },
+        },
+      },
+      1_700_000_300,
     );
     await writeSlice(
       dir,
@@ -117,12 +142,77 @@ describe("readWeeklyUsage", () => {
       },
       1_700_000_200,
     );
+    await writeSlice(
+      dir,
+      "sand.client.slice.account.acct-002.roster.last-roster",
+      { schemaVersion: 4, value: { rows: [] } },
+      1_700_000_500,
+    );
 
     const result = await readWeeklyUsage(dir, now);
     expect(result).toEqual({
       percentUsed: 0.78,
       nextResetMs: null,
     });
+
+    // If a newer active account has no weekly-usage.cache, never fall back to another account.
+    await writeKblobSlice(
+      dir,
+      "sand.client.slice.account.acct-003.roster.last-roster",
+      { schemaVersion: 4, value: { rows: [] } },
+      1_700_000_900,
+    );
+    await expect(readWeeklyUsage(dir, now)).resolves.toBeNull();
+  });
+
+  it("reads .kblob weekly-usage.cache for the active account, ignores malformed .kblob files, and strips extra fields", async () => {
+    const dir = await makeTempDir();
+    const now = 1_760_000_000_000;
+    const nextResetMs = now + 2 * 24 * 60 * 60 * 1000;
+    const sentinel = "SECRET_KBLOB_USAGE_SENTINEL";
+
+    await writeSlice(
+      dir,
+      "sand.client.slice.account.acct-old.weekly-usage.cache",
+      {
+        schemaVersion: 3,
+        value: {
+          expiresAtMs: now + 3_600_000,
+          reading: { usage: { percentUsed: 15, nextResetMs } },
+        },
+      },
+      1_700_000_100,
+    );
+
+    await writeKblobSlice(
+      dir,
+      "sand.client.slice.account.acct-active.weekly-usage.cache",
+      {
+        schemaVersion: 3,
+        value: {
+          readAtMs: now - 10_000,
+          expiresAtMs: now + 3_600_000,
+          planLabel: sentinel,
+          reading: {
+            usage: {
+              percentUsed: 64,
+              nextResetMs,
+              plan: sentinel,
+            },
+          },
+        },
+      },
+      1_700_000_500,
+    );
+
+    await writeFile(join(dir, "bad.kblob"), "not-a-header\n{}", "utf8");
+
+    const reading = await readWeeklyUsage(dir, now);
+    expect(reading).toEqual({
+      percentUsed: 0.64,
+      nextResetMs,
+    });
+    expect(findLeakedText(reading, FORBIDDEN_USAGE_KEYS, sentinel)).toEqual([]);
   });
 
   it("returns null without crashing when directory or slice is missing, unparsable, or unsupported schema", async () => {

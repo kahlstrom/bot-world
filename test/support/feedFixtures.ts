@@ -2,31 +2,14 @@ import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TextEncoder } from "node:util";
-import { BASE32_ALPHABET } from "../../src/feed/base32.ts";
+import { encodeBase32 } from "../../src/feed/base32.ts";
+import { encodeKblobName } from "../../src/feed/persistence.ts";
 
 const UTF8_ENCODER = new TextEncoder();
 
 /** Encodes a slice key to its lowercase unpadded RFC 4648 base32 `.blob` filename. */
 export function encodeSliceName(key: string): string {
-  const bytes = UTF8_ENCODER.encode(key);
-  let bitBuffer = 0;
-  let bitCount = 0;
-  let encoded = "";
-
-  for (const byte of bytes) {
-    bitBuffer = (bitBuffer << 8) | byte;
-    bitCount += 8;
-    while (bitCount >= 5) {
-      bitCount -= 5;
-      encoded += BASE32_ALPHABET[(bitBuffer >> bitCount) & 0x1f] ?? "";
-    }
-  }
-
-  if (bitCount > 0) {
-    encoded += BASE32_ALPHABET[(bitBuffer << (5 - bitCount)) & 0x1f] ?? "";
-  }
-
-  return `${encoded}.blob`;
+  return `${encodeBase32(UTF8_ENCODER.encode(key))}.blob`;
 }
 
 /** Creates a temp-directory factory and matching cleanup callback for tests. */
@@ -62,6 +45,28 @@ export async function writeSlice(
 ): Promise<string> {
   const filePath = join(dir, encodeSliceName(key));
   const raw = typeof payload === "string" ? payload : JSON.stringify(payload);
+  await writeFile(filePath, raw, "utf8");
+  if (mtimeSeconds !== undefined) {
+    await utimes(filePath, mtimeSeconds, mtimeSeconds);
+  }
+  return filePath;
+}
+
+/**
+ * Writes a synthetic `.kblob` slice file into `dir` (`"<key>"\n<payload>`),
+ * using `base32(sha256(key)).kblob` unless `fileName` is overridden,
+ * optionally pinning its mtime.
+ */
+export async function writeKblobSlice(
+  dir: string,
+  key: string,
+  payload: unknown,
+  mtimeSeconds?: number,
+  fileName?: string,
+): Promise<string> {
+  const filePath = join(dir, fileName ?? encodeKblobName(key));
+  const body = typeof payload === "string" ? payload : JSON.stringify(payload);
+  const raw = `${JSON.stringify(key)}\n${body}`;
   await writeFile(filePath, raw, "utf8");
   if (mtimeSeconds !== undefined) {
     await utimes(filePath, mtimeSeconds, mtimeSeconds);

@@ -1,14 +1,15 @@
-import { chmod, readFile, stat, symlink } from "node:fs/promises";
+import { chmod, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createTempDirTracker,
   encodeSliceName,
   findLeakedText,
+  writeKblobSlice,
   writeSlice,
 } from "../../test/support/feedFixtures.ts";
 import { readActivity } from "./activity.ts";
-import { createFeedSliceCache } from "./persistence.ts";
+import { createFeedSliceCache, encodeKblobName } from "./persistence.ts";
 
 const ALLOWED_ENTRY_KEYS = [
   "event",
@@ -330,7 +331,7 @@ describe("readActivity", () => {
     expect(findLeakedText(activity, FORBIDDEN_KEYS, secretSentinel)).toEqual([]);
   });
 
-  it("picks the newest replica slice across accounts for the same bot id", async () => {
+  it("restricts replica reads to the active account even when another account has a newer replica for the same bot id", async () => {
     const dir = await makeTempDir();
     await writeSlice(
       dir,
@@ -339,7 +340,16 @@ describe("readActivity", () => {
         schemaVersion: 1,
         value: { entries: [{ kind: "old", role: "user", timestampMs: 1000 }] },
       },
-      1_700_000_000,
+      1_700_000_600,
+    );
+    await writeSlice(
+      dir,
+      "sand.client.slice.account.acct-old.transcript.replicas.bot-old-only",
+      {
+        schemaVersion: 1,
+        value: { entries: [{ kind: "old-only", role: "user", timestampMs: 1500 }] },
+      },
+      1_700_000_650,
     );
     await writeSlice(
       dir,
@@ -350,9 +360,129 @@ describe("readActivity", () => {
       },
       1_700_000_500,
     );
+    await writeSlice(
+      dir,
+      "sand.client.slice.account.acct-new.roster.last-roster",
+      {
+        schemaVersion: 4,
+        value: { rows: [{ id: "bot-001", name: "Alpha" }] },
+      },
+      1_700_000_900,
+    );
 
-    const activity = await readActivity(dir, ["bot-001"], undefined, EMPTY_PRIVACY);
+    const activity = await readActivity(
+      dir,
+      ["bot-001", "bot-old-only"],
+      undefined,
+      EMPTY_PRIVACY,
+    );
+    expect(Object.keys(activity)).toEqual(["bot-001"]);
     expect(activity["bot-001"]?.map((e) => e.kind)).toEqual(["new"]);
+    expect(activity["bot-old-only"]).toBeUndefined();
+  });
+
+  it("reads .kblob replica slices for the active account, ignores malformed .kblob files, and skips roster-only .kblob replicas", async () => {
+    const dir = await makeTempDir();
+    const secretSentinel = "x-synthetic-kblob-activity-secret";
+    const privateBotId = "bot-private-notebook";
+    const privacy = { rosterOnly: new Set([privateBotId]) };
+
+    // Stale other account's .blob replica must be ignored.
+    await writeSlice(
+      dir,
+      "sand.client.slice.account.acct-old.transcript.replicas.bot-001",
+      {
+        schemaVersion: 1,
+        value: { entries: [{ kind: "stale-other", role: "user", timestampMs: 1000 }] },
+      },
+      1_700_000_100,
+    );
+
+    // Active account's older .blob replica and newer .kblob replica for the same bot.
+    await writeSlice(
+      dir,
+      "sand.client.slice.account.acct-active.transcript.replicas.bot-001",
+      {
+        schemaVersion: 1,
+        value: { entries: [{ kind: "older-blob", role: "user", timestampMs: 2000 }] },
+      },
+      1_700_000_200,
+    );
+    await writeKblobSlice(
+      dir,
+      "sand.client.slice.account.acct-active.transcript.replicas.bot-001",
+      {
+        schemaVersion: 1,
+        value: {
+          entries: [
+            {
+              kind: "message",
+              role: "assistant",
+              timestampMs: 3000,
+              text: secretSentinel,
+            },
+          ],
+        },
+      },
+      1_700_000_500,
+    );
+
+    // Roster-only bot's .kblob replica (unreadable + broken-header secret payload + symlink loop).
+    const privateKblobPath = await writeKblobSlice(
+      dir,
+      `sand.client.slice.account.acct-active.transcript.replicas.${privateBotId}`,
+      `{not-json ${secretSentinel}`,
+      1_700_000_900,
+    );
+    const privateLoopId = "bot-private-loop";
+    const loopKblobName = encodeKblobName(
+      `sand.client.slice.account.acct-active.transcript.replicas.${privateLoopId}`,
+    );
+    await symlink(loopKblobName, join(dir, loopKblobName));
+    await writeFile(join(dir, "malformed.kblob"), "not-json-header\n{}", "utf8");
+
+    await chmod(privateKblobPath, 0o000);
+    try {
+      const activity = await readActivity(
+        dir,
+        ["bot-001", privateBotId, privateLoopId],
+        undefined,
+        { rosterOnly: new Set([privateBotId, privateLoopId]) },
+      );
+      expect(Object.keys(activity)).toEqual(["bot-001"]);
+      expect(activity["bot-001"]).toEqual([
+        {
+          kind: "message",
+          role: "assistant",
+          timestampMs: 3000,
+          fromAgent: null,
+          toAgent: null,
+          widgetAnswered: null,
+          event: null,
+        },
+      ]);
+      expect(activity[privateBotId]).toBeUndefined();
+      expect(activity[privateLoopId]).toBeUndefined();
+      expectSafeActivityShape(activity, "bot-001", secretSentinel);
+    } finally {
+      await chmod(privateKblobPath, 0o600);
+    }
+
+    // Without privateLoopId in rosterOnly, the unreadable symlink loop kblob rejects with ELOOP.
+    await expect(
+      readActivity(dir, ["bot-001", privateBotId], undefined, privacy),
+    ).rejects.toMatchObject({ code: "ELOOP" });
+
+    // Even when readable, roster-only .kblob replica is never included or leaked.
+    const activityReadable = await readActivity(
+      dir,
+      ["bot-001", privateBotId],
+      undefined,
+      { rosterOnly: new Set([privateBotId, privateLoopId]) },
+    );
+    expect(Object.keys(activityReadable)).toEqual(["bot-001"]);
+    expect(activityReadable[privateBotId]).toBeUndefined();
+    expectSafeActivityShape(activityReadable, "bot-001", secretSentinel);
   });
 
   it.each([0, 2, 4, "1", null, undefined])(
